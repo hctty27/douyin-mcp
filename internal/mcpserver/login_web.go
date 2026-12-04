@@ -331,7 +331,7 @@ const end=Date.parse({{.Expires}});let running=false,done=false;
 function finish(msg){done=true;running=false;qr.remove();button.disabled=true;status.textContent=msg;}
 function tick(){if(done)return;let left=Math.ceil((end-Date.now())/1000);expiry.textContent='二维码剩余 '+Math.max(0,left)+' 秒';if(left<=0&&!running){finish('二维码已过期，请返回 AI 客户端 重新发起登录。');}}
 tick();setInterval(tick,1000);
-const csrf={{printf "%q" .CSRF}};
+const csrf={{.CSRF}};
 async function poll(){if(done||!running)return;let delay=5;try{const res=await fetch(location.pathname+'/poll',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'X-CSRF-Token':csrf}});if(done)return;if(res.status===410){finish('登录链接已失效，请返回 AI 客户端 查询状态或重新登录。');return;}if(res.status===401||res.status===403){finish('浏览器授权已失效，请重新发起登录。');return;}const d=await res.json();if(done)return;if(d.status==='success'){finish('登录成功！请返回 AI 客户端 查询账号信息。');return;}delay=Math.max(3,d.retry_after_seconds||5);status.textContent=d.status==='retry'?'暂时无法确认，正在重试…':'等待抖音确认，正在自动检测…';}catch(e){if(done)return;status.textContent='网络暂时不可用，正在重试…';}if(Date.now()>=end){finish('二维码有效期已结束，请返回 AI 客户端 核对登录状态。');return;}if(!done)setTimeout(poll,delay*1000);}
 button.addEventListener('click',()=>{if(running||done)return;running=true;button.disabled=true;status.textContent='正在检测登录状态…';poll();});window.addEventListener('pagehide',()=>{done=true;qr.remove();});
 </script>

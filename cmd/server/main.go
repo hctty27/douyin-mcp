@@ -135,38 +135,56 @@ func serve() error {
 	app.RegisterPortal(mux, oauthServer)
 	registerAccountPortal(mux, cfg.PublicBaseURL, userAccounts, oauthServer, tenants)
 
+	// Resolve private browser links only within the authenticated user's workspace.
+	var approvalHandlers sync.Map
+	browserTenant := func(w http.ResponseWriter, r *http.Request, matches func(*mcpserver.Server) bool) *mcpserver.Server {
+		if user, err := userAccounts.CurrentUser(r); err == nil {
+			tenant, err := tenants.Get(user.ID)
+			if err == nil && matches(tenant) {
+				return tenant
+			}
+			http.NotFound(w, r)
+			return nil
+		}
+		if matches(app) {
+			return app
+		}
+		if r.Method == http.MethodGet {
+			http.Redirect(w, r, "/login?return_to="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+		} else {
+			http.Error(w, "Login required", http.StatusUnauthorized)
+		}
+		return nil
+	}
 	mux.Handle("/approve/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		code := strings.TrimPrefix(r.URL.Path, "/approve/")
-		tenant := tenants.FindPendingWrite(code)
-		if tenant == nil {
-			http.NotFound(w, r)
-			return
+		tenant := browserTenant(w, r, func(t *mcpserver.Server) bool { return t.HasPendingWrite(code) })
+		if tenant != nil {
+			h, _ := approvalHandlers.LoadOrStore(tenant, tenant.ApprovalHandler())
+			h.(http.Handler).ServeHTTP(w, r)
 		}
-		tenant.ApprovalHandler().ServeHTTP(w, r)
 	}))
 	mux.Handle("/login/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/login/"), "/", 2)[0]
-		tenant := tenants.FindLoginToken(token)
-		if tenant == nil {
-			http.Error(w, "登录链接已过期或失效，请返回 AI 客户端 重新发起登录。", http.StatusGone)
-			return
+		tenant := browserTenant(w, r, func(t *mcpserver.Server) bool { return t.HasLoginToken(token) })
+		if tenant != nil {
+			tenant.LoginHandler().ServeHTTP(w, r)
 		}
-		tenant.LoginHandler().ServeHTTP(w, r)
 	}))
 	mux.Handle("/upload/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/upload/"), "/", 2)[0]
-		tenant := tenants.FindUploadToken(token)
-		if tenant == nil {
-			http.NotFound(w, r)
-			return
+		tenant := browserTenant(w, r, func(t *mcpserver.Server) bool { return t.Upload.HasToken(token) })
+		if tenant != nil {
+			tenant.Upload.Handler().ServeHTTP(w, r)
 		}
-		tenant.Upload.Handler().ServeHTTP(w, r)
 	}))
 
-	mux.Handle("/mcp", tenantMCPHandler(tenants, oauthServer, cfg, false))
-	mux.Handle("/mcp/", tenantMCPHandler(tenants, oauthServer, cfg, false))
-	mux.Handle("/sse", tenantMCPHandler(tenants, oauthServer, cfg, true))
-	mux.Handle("/sse/", tenantMCPHandler(tenants, oauthServer, cfg, true))
+	streamable := tenantMCPHandler(tenants, oauthServer, cfg, false)
+	sse := tenantMCPHandler(tenants, oauthServer, cfg, true)
+	mux.Handle("/mcp", streamable)
+	mux.Handle("/mcp/", streamable)
+	mux.Handle("/sse", sse)
+	mux.Handle("/sse/", sse)
 
 	handler := securityHeaders(limitPublicRequests(mux))
 	server := &http.Server{
@@ -240,6 +258,7 @@ func serve() error {
 }
 
 func tenantMCPHandler(tenants *tenantRegistry, oauthServer *oauth.Server, cfg config, legacySSE bool) http.Handler {
+	var handlers sync.Map
 	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Fields(r.Header.Get("Authorization"))
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
@@ -256,19 +275,22 @@ func tenantMCPHandler(tenants *tenantRegistry, oauthServer *oauth.Server, cfg co
 			http.Error(w, "User workspace unavailable", http.StatusForbidden)
 			return
 		}
+		if cached, ok := handlers.Load(info.UserID); ok {
+			cached.(http.Handler).ServeHTTP(w, r)
+			return
+		}
+		server := tenant.Build()
+		getServer := func(*http.Request) *mcp.Server { return server }
 		var next http.Handler
 		if legacySSE {
-			next = mcp.NewSSEHandler(func(*http.Request) *mcp.Server {
-				return tenant.Build()
-			}, nil)
+			next = mcp.NewSSEHandler(getServer, nil)
 		} else {
-			next = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-				return tenant.Build()
-			}, &mcp.StreamableHTTPOptions{
+			next = mcp.NewStreamableHTTPHandler(getServer, &mcp.StreamableHTTPOptions{
 				Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20,
 			})
 		}
-		tenant.AuditHandler(oauthServer, next).ServeHTTP(w, r)
+		cached, _ := handlers.LoadOrStore(info.UserID, tenant.AuditHandler(oauthServer, next))
+		cached.(http.Handler).ServeHTTP(w, r)
 	})
 	return auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
 		Scopes: []string{"mcp"}, ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
