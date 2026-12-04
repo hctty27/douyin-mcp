@@ -47,7 +47,6 @@ type client struct {
 	AuthMethod   string    `json:"token_endpoint_auth_method"`
 	SecretHash   string    `json:"secret_hash,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
-	Permissions  []string  `json:"permissions,omitempty"`
 	Revoked      bool      `json:"revoked,omitempty"`
 	RevokedAt    time.Time `json:"revoked_at,omitempty"`
 }
@@ -225,7 +224,6 @@ func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 	record := client{
 		ID: id, Name: name, RedirectURIs: input.RedirectURIs,
 		AuthMethod: method, CreatedAt: time.Now().UTC(),
-		Permissions: []string{"read"},
 	}
 	response := map[string]any{
 		"client_id":                  id,
