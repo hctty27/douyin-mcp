@@ -179,12 +179,8 @@ func serve() error {
 		}
 	}))
 
-	streamable := tenantMCPHandler(tenants, oauthServer, cfg, false)
-	sse := tenantMCPHandler(tenants, oauthServer, cfg, true)
-	mux.Handle("/mcp", streamable)
-	mux.Handle("/mcp/", streamable)
-	mux.Handle("/sse", sse)
-	mux.Handle("/sse/", sse)
+	streamable := tenantMCPHandler(tenants, oauthServer, cfg)
+	registerMCPRoutes(mux, streamable)
 
 	handler := securityHeaders(limitPublicRequests(mux))
 	server := &http.Server{
@@ -257,7 +253,12 @@ func serve() error {
 	}
 }
 
-func tenantMCPHandler(tenants *tenantRegistry, oauthServer *oauth.Server, cfg config, legacySSE bool) http.Handler {
+func registerMCPRoutes(mux *http.ServeMux, handler http.Handler) {
+	mux.Handle("/mcp", handler)
+	mux.Handle("/mcp/", handler)
+}
+
+func tenantMCPHandler(tenants *tenantRegistry, oauthServer *oauth.Server, cfg config) http.Handler {
 	var handlers sync.Map
 	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Fields(r.Header.Get("Authorization"))
@@ -281,14 +282,9 @@ func tenantMCPHandler(tenants *tenantRegistry, oauthServer *oauth.Server, cfg co
 		}
 		server := tenant.Build()
 		getServer := func(*http.Request) *mcp.Server { return server }
-		var next http.Handler
-		if legacySSE {
-			next = mcp.NewSSEHandler(getServer, nil)
-		} else {
-			next = mcp.NewStreamableHTTPHandler(getServer, &mcp.StreamableHTTPOptions{
-				Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20,
-			})
-		}
+		next := mcp.NewStreamableHTTPHandler(getServer, &mcp.StreamableHTTPOptions{
+			Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20,
+		})
 		cached, _ := handlers.LoadOrStore(info.UserID, tenant.AuditHandler(oauthServer, next))
 		cached.(http.Handler).ServeHTTP(w, r)
 	})
@@ -365,7 +361,7 @@ func limitPublicRequests(next http.Handler) http.Handler {
 			limit = 120
 		case "/oauth/revoke":
 			limit = 30
-		case "/mcp", "/mcp/", "/sse", "/sse/":
+		case "/mcp", "/mcp/":
 			limit = 180
 		case "/admin/login", "/login":
 			limit = 20

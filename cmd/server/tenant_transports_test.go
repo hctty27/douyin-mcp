@@ -80,42 +80,54 @@ func TestTenantMCPTransportsAndStorageIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, legacy := range []bool{false, true} {
-		name := "streamable"
-		if legacy {
-			name = "sse"
+	server := httptest.NewServer(tenantMCPHandler(registry, authServer, cfg))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, token := range []string{tokenA, tokenB} {
+		httpClient := &http.Client{Transport: tenantTestTransport{token: token}}
+		var transport mcp.Transport = &mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: httpClient}
+		client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
+		session, err := client.Connect(ctx, transport, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Run(name, func(t *testing.T) {
-			server := httptest.NewServer(tenantMCPHandler(registry, authServer, cfg, legacy))
-			defer server.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			for _, token := range []string{tokenA, tokenB} {
-				httpClient := &http.Client{Transport: tenantTestTransport{token: token}}
-				var transport mcp.Transport = &mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: httpClient}
-				if legacy {
-					transport = &mcp.SSEClientTransport{Endpoint: server.URL, HTTPClient: httpClient}
-				}
-				client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
-				session, err := client.Connect(ctx, transport, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer session.Close()
-				if _, err := session.ListTools(ctx, nil); err != nil {
-					t.Fatal(err)
-				}
-				result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "douyin_user_profile", Arguments: map[string]any{}})
-				if err != nil || result == nil || result.IsError {
-					t.Fatalf("tenant mock read failed: %v", err)
-				}
-			}
-		})
+		defer session.Close()
+		if _, err := session.ListTools(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "douyin_user_profile", Arguments: map[string]any{}})
+		if err != nil || result == nil || result.IsError {
+			t.Fatalf("tenant mock read failed: %v", err)
+		}
 	}
 	for _, authDir := range []string{a.CLI.AuthDir, b.CLI.AuthDir} {
 		raw, err := os.ReadFile(filepath.Join(authDir, "calls"))
-		if err != nil || string(raw) != "called\ncalled\n" {
-			t.Fatalf("expected two mock reads per tenant, got %q: %v", raw, err)
+		if err != nil || string(raw) != "called\n" {
+			t.Fatalf("expected one mock read per tenant, got %q: %v", raw, err)
+		}
+	}
+}
+
+func TestOnlyStreamableMCPRoutes(t *testing.T) {
+	mux := http.NewServeMux()
+	registerMCPRoutes(mux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		for _, path := range []string{"/sse", "/sse/", "/sse/message", "/messages"} {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+			if w.Code != http.StatusNotFound {
+				t.Errorf("%s %s: got %d, want 404", method, path, w.Code)
+			}
+		}
+		for _, path := range []string{"/mcp", "/mcp/"} {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+			if w.Code != http.StatusNoContent {
+				t.Errorf("%s %s: got %d, want 204", method, path, w.Code)
+			}
 		}
 	}
 }
