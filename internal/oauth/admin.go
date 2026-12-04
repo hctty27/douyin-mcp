@@ -15,6 +15,7 @@ const DefaultAccountID = "douyin-primary"
 
 type ClientInfo struct {
 	ID         string
+	UserID     string
 	Name       string
 	AccountID  string
 	AuthType   string
@@ -32,6 +33,7 @@ type AccountPolicy struct {
 
 type APITokenInfo struct {
 	ID        string
+	UserID    string
 	Name      string
 	AccountID string
 	CreatedAt time.Time
@@ -41,10 +43,18 @@ type APITokenInfo struct {
 
 type apiTokenRecord struct {
 	ID        string    "json:\"id\""
+	UserID    string    "json:\"user_id,omitempty\""
 	Name      string    "json:\"name\""
 	AccountID string    "json:\"account_id\""
 	CreatedAt time.Time "json:\"created_at\""
 	ExpiresAt time.Time "json:\"expires_at\""
+}
+type clientAuthorization struct {
+	UserID    string    "json:\"user_id\""
+	ClientID  string    "json:\"client_id\""
+	CreatedAt time.Time "json:\"created_at\""
+	Revoked   bool      "json:\"revoked,omitempty\""
+	RevokedAt time.Time "json:\"revoked_at,omitempty\""
 }
 
 var validPermissions = map[string]bool{
@@ -109,7 +119,15 @@ func (s *Server) SetAccountPermissions(accountID string, permissions []string) e
 // CreateAPIToken issues a one-time bearer credential for clients that support
 // custom Authorization headers but do not implement OAuth discovery.
 func (s *Server) CreateAPIToken(name string, lifetime time.Duration) (string, APITokenInfo, error) {
+	return s.CreateAPITokenForUser("owner", name, lifetime)
+}
+
+func (s *Server) CreateAPITokenForUser(userID, name string, lifetime time.Duration) (string, APITokenInfo, error) {
 	var info APITokenInfo
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return "", info, errors.New("user ID is required")
+	}
 	name = strings.Join(strings.Fields(strings.TrimSpace(name)), " ")
 	if name == "" {
 		return "", info, errors.New("token name is required")
@@ -129,8 +147,12 @@ func (s *Server) CreateAPIToken(name string, lifetime time.Duration) (string, AP
 		return "", info, err
 	}
 	now := time.Now().UTC()
+	accountID := userID
+	if userID == "owner" {
+		accountID = DefaultAccountID
+	}
 	record := apiTokenRecord{
-		ID: id, Name: name, AccountID: DefaultAccountID,
+		ID: id, UserID: userID, Name: name, AccountID: accountID,
 		CreatedAt: now, ExpiresAt: now.Add(lifetime),
 	}
 	raw, err := json.Marshal(record)
@@ -140,7 +162,7 @@ func (s *Server) CreateAPIToken(name string, lifetime time.Duration) (string, AP
 	if err := s.db.Put("api_tokens", []byte(hashToken(token)), raw); err != nil {
 		return "", info, err
 	}
-	info = APITokenInfo{ID: id, Name: name, AccountID: record.AccountID, CreatedAt: now, ExpiresAt: record.ExpiresAt, Active: true}
+	info = APITokenInfo{ID: id, UserID: userID, Name: name, AccountID: record.AccountID, CreatedAt: now, ExpiresAt: record.ExpiresAt, Active: true}
 	return token, info, nil
 }
 
@@ -154,7 +176,7 @@ func (s *Server) ListAPITokens() ([]APITokenInfo, error) {
 				return err
 			}
 			out = append(out, APITokenInfo{
-				ID: record.ID, Name: record.Name, AccountID: normalizeAccountID(record.AccountID),
+				ID: record.ID, UserID: record.UserID, Name: record.Name, AccountID: normalizeAccountID(record.AccountID),
 				CreatedAt: record.CreatedAt, ExpiresAt: record.ExpiresAt,
 				Active: time.Now().Before(record.ExpiresAt),
 			})
@@ -163,6 +185,25 @@ func (s *Server) ListAPITokens() ([]APITokenInfo, error) {
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out, err
+}
+
+// ListAPITokensForUser returns only the current user's static credentials.
+func (s *Server) ListAPITokensForUser(userID string) ([]APITokenInfo, error) {
+	all, err := s.ListAPITokens()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]APITokenInfo, 0, len(all))
+	for _, item := range all {
+		owner := item.UserID
+		if owner == "" {
+			owner = "owner"
+		}
+		if owner == userID {
+			out = append(out, item)
+		}
+	}
+	return out, nil
 }
 
 // RevokeAPIToken immediately removes a static bearer credential.
@@ -175,6 +216,44 @@ func (s *Server) RevokeAPIToken(id string) error {
 			var record apiTokenRecord
 			if json.Unmarshal(raw, &record) == nil && record.ID == id {
 				keys = append(keys, append([]byte(nil), key...))
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if err := b.Delete(key); err != nil {
+				return err
+			}
+			found = true
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errors.New("API token not found")
+	}
+	return nil
+}
+
+// RevokeAPITokenForUser removes a static token only when it belongs to the caller.
+func (s *Server) RevokeAPITokenForUser(userID, id string) error {
+	found := false
+	err := s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte("api_tokens"))
+		var keys [][]byte
+		if err := b.ForEach(func(key, raw []byte) error {
+			var record apiTokenRecord
+			if json.Unmarshal(raw, &record) == nil && record.ID == id {
+				owner := record.UserID
+				if owner == "" {
+					owner = "owner"
+				}
+				if owner == userID {
+					keys = append(keys, append([]byte(nil), key...))
+				}
 			}
 			return nil
 		}); err != nil {
@@ -215,8 +294,25 @@ func (s *Server) ClientForAccessToken(token string) (ClientInfo, error) {
 		if getJSON(s.db, "oauth_clients", tr.ClientID, &c) != nil || c.Revoked {
 			return out, errors.New("client revoked or missing")
 		}
+		userID := tr.UserID
+		if userID == "" {
+			userID = "owner"
+		}
+		if userID != "owner" {
+			var grant clientAuthorization
+			if getJSON(s.db, "client_authorizations", userID+":"+c.ID, &grant) != nil || grant.Revoked {
+				return out, errors.New("client authorization revoked or missing")
+			}
+		}
+		accountID := tr.AccountID
+		if accountID == "" {
+			accountID = userID
+			if userID == "owner" {
+				accountID = DefaultAccountID
+			}
+		}
 		return ClientInfo{
-			ID: c.ID, Name: c.Name, AccountID: normalizeAccountID(tr.AccountID),
+			ID: c.ID, UserID: userID, Name: c.Name, AccountID: normalizeAccountID(accountID),
 			AuthType: "oauth", CreatedAt: c.CreatedAt, Active: true,
 		}, nil
 	}
@@ -231,15 +327,123 @@ func (s *Server) ClientForAccessToken(token string) (ClientInfo, error) {
 	if json.Unmarshal(raw, &record) != nil || time.Now().After(record.ExpiresAt) {
 		return out, errors.New("expired or invalid bearer token")
 	}
+	userID := record.UserID
+	if userID == "" {
+		userID = "owner"
+	}
+	accountID := record.AccountID
+	if accountID == "" {
+		accountID = userID
+		if userID == "owner" {
+			accountID = DefaultAccountID
+		}
+	}
 	return ClientInfo{
-		ID: "pat:" + record.ID, Name: record.Name,
-		AccountID: normalizeAccountID(record.AccountID), AuthType: "bearer",
+		ID: "pat:" + record.ID, UserID: userID, Name: record.Name,
+		AccountID: normalizeAccountID(accountID), AuthType: "bearer",
 		CreatedAt: record.CreatedAt, Active: true,
 	}, nil
 }
 
 // ListClients returns OAuth connection metadata only; no client receives its
 // own business permission policy.
+// ListClientsForUser exposes only OAuth grants owned by one email account.
+func (s *Server) ListClientsForUser(userID string) ([]ClientInfo, error) {
+	grants := make(map[string]clientAuthorization)
+	if err := s.db.View(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte("client_authorizations")).ForEach(func(_, raw []byte) error {
+			var grant clientAuthorization
+			if err := json.Unmarshal(raw, &grant); err != nil {
+				return err
+			}
+			if grant.UserID == userID {
+				grants[grant.ClientID] = grant
+			}
+			return nil
+		})
+	}); err != nil {
+		return nil, err
+	}
+	active := make(map[string]int)
+	if err := s.db.View(func(tx *bolt.Tx) error {
+		for _, bucketName := range []string{"access_tokens", "refresh_tokens"} {
+			if err := tx.Bucket([]byte(bucketName)).ForEach(func(_, raw []byte) error {
+				var tr tokenRecord
+				if json.Unmarshal(raw, &tr) == nil && tr.UserID == userID && time.Now().Before(tr.ExpiresAt) {
+					active[tr.ClientID]++
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	var out []ClientInfo
+	for clientID, grant := range grants {
+		var c client
+		if getJSON(s.db, "oauth_clients", clientID, &c) != nil {
+			continue
+		}
+		out = append(out, ClientInfo{
+			ID: c.ID, UserID: userID, Name: c.Name, AccountID: userID, AuthType: "oauth",
+			CreatedAt: c.CreatedAt, Revoked: grant.Revoked || c.Revoked,
+			Active: active[c.ID] > 0 && !grant.Revoked && !c.Revoked, TokenCount: active[c.ID],
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out, nil
+}
+
+// RevokeClientForUser revokes only this user's authorization and tokens.
+func (s *Server) RevokeClientForUser(userID, id string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		key := []byte(userID + ":" + id)
+		b := tx.Bucket([]byte("client_authorizations"))
+		raw := b.Get(key)
+		if raw == nil {
+			return errors.New("client authorization not found")
+		}
+		var grant clientAuthorization
+		if json.Unmarshal(raw, &grant) != nil || grant.UserID != userID || grant.ClientID != id {
+			return errors.New("invalid client authorization")
+		}
+		grant.Revoked = true
+		grant.RevokedAt = time.Now().UTC()
+		updated, err := json.Marshal(grant)
+		if err != nil {
+			return err
+		}
+		if err := b.Put(key, updated); err != nil {
+			return err
+		}
+		for _, name := range []string{"access_tokens", "refresh_tokens", "oauth_codes", "oauth_requests"} {
+			bucket := tx.Bucket([]byte(name))
+			var keys [][]byte
+			if err := bucket.ForEach(func(k, value []byte) error {
+				var candidate struct {
+					ClientID string "json:\"client_id\""
+					UserID   string "json:\"user_id\""
+				}
+				if json.Unmarshal(value, &candidate) == nil && candidate.ClientID == id && candidate.UserID == userID {
+					keys = append(keys, append([]byte(nil), k...))
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			for _, k := range keys {
+				if err := bucket.Delete(k); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
 func (s *Server) ListClients() ([]ClientInfo, error) {
 	var out []ClientInfo
 	err := s.db.View(func(tx *bolt.Tx) error {

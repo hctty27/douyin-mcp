@@ -210,7 +210,7 @@ func (s *Server) prepareAvatarWrite(a AvatarWriteArgs) (*mcp.CallToolResult, map
 		return nil, nil, err
 	}
 	now := time.Now().UTC()
-	p := pendingWrite{Code: code, Operation: a.Operation, Arguments: args, Summary: summary, Status: "pending", CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute)}
+	p := pendingWrite{Code: code, UserID: s.UserID, Operation: a.Operation, Arguments: args, Summary: summary, Status: "pending", CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute)}
 	if err := savePending(s.DB, code, p); err != nil {
 		return nil, nil, err
 	}

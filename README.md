@@ -1,17 +1,19 @@
 # Douyin MCP
 
-A self-hosted remote MCP server for one authenticated Douyin account, designed to connect multiple AI clients through a shared account policy.
+A self-hosted multi-user remote MCP server. Each registered email account owns an independent Douyin workspace and can connect multiple AI clients.
 
 ## Architecture
 
-- **One Douyin account, one business permission policy.** ChatGPT, Gemini, Claude, QwenWork, Doubao Work and other MCP clients do not receive separate business permissions.
-- OAuth clients and static bearer tokens are connection credentials only. Revoking one connection does not change the account policy.
-- OAuth-capable clients use OAuth 2.1 authorization code, PKCE S256 and Dynamic Client Registration.
-- Clients that support a custom Authorization header can use a named static Bearer Token created in the owner console. The token is shown once and only its hash is stored.
-- The account policy defaults to read-only. Write, AI-avatar and maintenance groups must be explicitly enabled by the account owner.
-- Every external write still requires the separate one-time browser approval flow.
+- Users register and sign in with **email + password** at `/register` and `/login`. Email verification codes are intentionally not used in this first version.
+- Passwords are stored as Argon2id hashes. Sessions use random opaque tokens in Secure, HttpOnly, SameSite cookies with CSRF protection.
+- **Every email user has an isolated Douyin account workspace:** a separate official CLI auth directory, CLI home directory, state database, upload directory, pending approvals and audit history.
+- OAuth Dynamic Client Registration identifies the AI application, while each OAuth authorization grant, access token and refresh token is bound to the specific signed-in user.
+- Static Bearer Tokens are also user-scoped. A user can list and revoke only their own tokens and AI client connections.
+- Every user has an independent permission policy. Read-only is the default. Users may enable write and AI-avatar groups; CLI maintenance is restricted to the administrator workspace.
+- Every external write still requires a separate one-time browser approval. The approval page requires the same email account that owns the pending operation.
+- The legacy `/admin` console remains the platform-owner console. It is separate from ordinary email user accounts.
 
-This deployment currently manages one Douyin account per server instance. Multi-account isolation (separate CLI auth directories and account selector) is a future extension.
+The email address is not verified. Users do not need mailbox access to register, but a mistyped address cannot be recovered through email. The first version does not include password reset or email change; users must retain their password. Registration and login have server-wide rate limits; additional edge abuse controls are recommended for public deployment.
 
 ## MCP transports
 
@@ -23,24 +25,25 @@ This deployment currently manages one Douyin account per server instance. Multi-
 The server implements standard MCP transports and OAuth discovery. Actual compatibility still depends on each product/version and its available connection features.
 
 - ChatGPT, Gemini, Claude, Cursor and Codex: use the remote MCP connection flow and OAuth where supported.
-- QwenWork: its official connector supports Streamable HTTP / SSE and custom Authorization headers. Create a Bearer Token in /admin and configure Authorization: Bearer YOUR_TOKEN.
-- Doubao Work: choose HTTP, set the /mcp URL and Authorization: Bearer YOUR_TOKEN. See https://cloud.baidu.com/doc/OCR/s/2mwn8vni7 for the documented custom connector workflow. WorkBuddy also supports the same header with Streamable HTTP or SSE. Actual Douyin MCP client tests are still required.
+- QwenWork: its official connector supports Streamable HTTP / SSE and custom Authorization headers. Create a Bearer Token in /account (or /admin for the legacy owner) and configure Authorization: Bearer YOUR_TOKEN.
+- Doubao Work and other clients: use `/mcp` or `/sse` with a user-scoped Bearer Token only if that product/version supports remote MCP and custom Authorization headers. Actual client interoperability must be validated separately.
 
 ## Account permission groups
 
 - read: account status, profile, works, search, comments/history queries
 - write: comments, replies, video/image upload and publishing workflows
 - avatar: AI avatar, high-code avatar and related upload workflows
-- maintenance: official CLI version maintenance
+- maintenance: official CLI version maintenance (administrator-only)
 
-Unknown tools fail closed. Enabling a permission group does not bypass per-operation browser approval for business writes.
+Unknown tools fail closed. Enabling a permission group does not bypass per-operation browser approval for business writes. User permission policies are keyed by the internal user ID, not by the AI client.
 
 ## First-time setup
 
 1. Copy .env.example to .env and set PUBLIC_BASE_URL to the public HTTPS origin.
-2. Create the owner secret locally: mkdir -p secrets && openssl rand -hex 32 > secrets/owner_password && chmod 600 secrets/owner_password.
+2. Create the platform-owner secret locally: mkdir -p secrets && openssl rand -hex 32 > secrets/owner_password && chmod 600 secrets/owner_password.
 3. Ensure the external Docker network my-network exists.
 4. Build and start: docker compose up -d --build.
+5. Open `/register`, create an email account, then open `/account` to connect that user's own Douyin account and configure permissions.
 
 Never commit .env, secrets/owner_password, database files, Douyin login credentials, bearer tokens, or runtime uploads.
 
@@ -51,6 +54,11 @@ Never commit .env, secrets/owner_password, database files, Douyin login credenti
 - Internal HTTP: http://douyin-mcp:8080
 - External Docker network: existing my-network
 - Persistent volume: douyin-mcp-data
+- Global user/session/OAuth database: `/data/state.db`
+- Per-user database: `/data/accounts/<user-id>/state.db`
+- Per-user Douyin CLI credentials: `/data/douyin-auth/accounts/<user-id>/`
+- Per-user CLI home and uploads: `/data/home/accounts/<user-id>/` and `/data/uploads/accounts/<user-id>/`
+- User dashboard: `https://douyin-mcp.hcsi.cc/account`
 - Public MCP endpoint: https://douyin-mcp.hcsi.cc/mcp
 
 ## Operations
@@ -63,9 +71,9 @@ Never commit .env, secrets/owner_password, database files, Douyin login credenti
 
 Health endpoints: GET /healthz and GET /readyz.
 
-## Existing phase-2 data migration
+## Existing data migration and multi-user upgrade
 
-The account-scoped implementation intentionally does not inherit old per-OAuth-client permissions. When this version is eventually deployed, the new account policy starts read-only. Set the desired account permission groups once in /admin. Existing OAuth clients remain valid unless individually revoked; they all inherit the same account policy.
+Existing production data is not automatically moved into a new email account. Legacy owner OAuth credentials and the original owner CLI workspace remain under the existing state database and directories. New email users receive new per-user databases and CLI directories; their Douyin credentials are established by signing in from `/account`. New OAuth authorization requires an authenticated email user. Back up the existing `douyin-mcp-data` volume before deploying this schema change.
 
 ## Build verification
 
@@ -77,11 +85,11 @@ OAuth authorization responses include RFC 9207 issuer identification. Confirmati
 
 Development branches and pull requests run Go CI, Docker builds, an isolated image health check and mocked deployment/rollback tests. They never publish images or deploy servers.
 
-After review, merge to main and confirm CI. A trusted maintainer can create a stable version tag on the current main commit (for example v0.1.0). The release workflow builds the Linux AMD64 application-only wrapper, assembles a local test image using the official pinned CLI downloaded directly from Douyin, starts it with synthetic credentials and no network, and publishes only the verified wrapper to ghcr.io/hctty27/douyin-mcp with version, full commit SHA and latest tags. Package visibility is managed separately from repository visibility. No official CLI files are published in the wrapper. No SSH secrets or production credentials belong in CI.
+After review, merge to main and confirm CI. A trusted maintainer can create a stable version tag on the current main commit (for example v0.2.0). The release workflow builds the Linux AMD64 application-only wrapper, assembles a local test image using the official pinned CLI downloaded directly from Douyin, starts it with synthetic credentials and no network, and publishes only the verified wrapper to ghcr.io/hctty27/douyin-mcp with version, full commit SHA and latest tags. Package visibility is managed separately from repository visibility. No official CLI files are published in the wrapper. No SSH secrets or production credentials belong in CI.
 
 On the Hong Kong host, retain the existing .env, owner password, data volume and machine-id mount. Before upgrading across schema changes, stop only this service and make a consistent backup of its data volume; restart the existing service if the upgrade is deferred. Pull the approved repository revision without replacing ignored local files, authenticate to GHCR if the package is private (read:packages credential), and run:
 
-    bash deploy/deploy-image.sh v0.1.0
+    bash deploy/deploy-image.sh v0.2.0
 
 Prefer a verified digest instead of a mutable tag in production:
 

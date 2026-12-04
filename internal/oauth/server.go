@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hctty27/douyin-mcp/internal/accounts"
 	"github.com/hctty27/douyin-mcp/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 )
@@ -38,6 +39,7 @@ type Server struct {
 	db           *store.Store
 	issuer       string
 	password     string
+	accounts     *accounts.Manager
 }
 
 type client struct {
@@ -52,6 +54,7 @@ type client struct {
 }
 
 type authRequest struct {
+	UserID      string    `json:"user_id,omitempty"`
 	ClientID    string    `json:"client_id"`
 	ClientName  string    `json:"client_name"`
 	RedirectURI string    `json:"redirect_uri"`
@@ -63,6 +66,7 @@ type authRequest struct {
 }
 
 type authCode struct {
+	UserID      string    `json:"user_id,omitempty"`
 	ClientID    string    `json:"client_id"`
 	RedirectURI string    `json:"redirect_uri"`
 	Challenge   string    `json:"code_challenge"`
@@ -81,6 +85,8 @@ type tokenRecord struct {
 func New(db *store.Store, issuer, ownerPassword string) *Server {
 	return &Server{db: db, issuer: strings.TrimRight(issuer, "/"), password: strings.TrimSpace(ownerPassword)}
 }
+
+func (s *Server) SetAccountManager(manager *accounts.Manager) { s.accounts = manager }
 
 func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.metadata)
@@ -105,8 +111,12 @@ func (s *Server) VerifyBearerToken(ctx context.Context, token string, _ *http.Re
 		if json.Unmarshal(raw, &api) != nil || time.Now().After(api.ExpiresAt) {
 			return nil, fmt.Errorf("%w: bearer token expired", auth.ErrInvalidToken)
 		}
+		userID := api.UserID
+		if userID == "" {
+			userID = "owner"
+		}
 		return &auth.TokenInfo{
-			UserID: "owner", Scopes: []string{scopeMCP}, Expiration: api.ExpiresAt,
+			UserID: userID, Scopes: []string{scopeMCP}, Expiration: api.ExpiresAt,
 		}, nil
 	}
 	if err != nil {
@@ -254,7 +264,7 @@ func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) authorizePage(w http.ResponseWriter, r *http.Request) {
-	if s.password == "" {
+	if s.accounts == nil && s.password == "" {
 		http.Error(w, "owner authorization is not configured", http.StatusServiceUnavailable)
 		return
 	}
@@ -285,6 +295,17 @@ func (s *Server) authorizePage(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_scope", "only the mcp scope is supported")
 		return
 	}
+	userID, userEmail, userCSRF := "owner", "", ""
+	if s.accounts != nil {
+		user, err := s.accounts.CurrentUser(r)
+		if err != nil {
+			returnTo := r.URL.RequestURI()
+			http.Redirect(w, r, "/login?return_to="+url.QueryEscape(returnTo), http.StatusSeeOther)
+			return
+		}
+		userID, userEmail = user.ID, user.Email
+		userCSRF = s.accounts.CSRFToken(r)
+	}
 	requestID, err := randomToken(24)
 	if err != nil {
 		http.Error(w, "unable to start authorization", http.StatusInternalServerError)
@@ -296,7 +317,7 @@ func (s *Server) authorizePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request := authRequest{
-		ClientID: clientID, ClientName: registered.Name, RedirectURI: redirectURI,
+		UserID: userID, ClientID: clientID, ClientName: registered.Name, RedirectURI: redirectURI,
 		State: state, Challenge: challenge, Scope: scope, CSRF: csrf,
 		ExpiresAt: time.Now().Add(10 * time.Minute),
 	}
@@ -304,14 +325,13 @@ func (s *Server) authorizePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unable to start authorization", http.StatusInternalServerError)
 		return
 	}
-	// Keep same-origin HTML form submissions compatible with strict Origin checks.
-	// Never send the authorization URL path or query in Referer.
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = authorizeTemplate.Execute(w, map[string]string{
-		"RequestID": requestID, "CSRF": csrf, "ClientName": registered.Name,
-		"Scope": scope, "Issuer": s.issuer, "RedirectURI": redirectURI,
+	_ = authorizeTemplate.Execute(w, map[string]any{
+		"RequestID": requestID, "CSRF": csrf, "UserCSRF": userCSRF,
+		"UserEmail": userEmail, "LegacyOwner": s.accounts == nil,
+		"ClientName": registered.Name, "Scope": scope, "Issuer": s.issuer, "RedirectURI": redirectURI,
 	})
 }
 
@@ -321,7 +341,7 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	if s.password == "" {
+	if s.accounts == nil && s.password == "" {
 		http.Error(w, "owner authorization is not configured", http.StatusServiceUnavailable)
 		return
 	}
@@ -343,42 +363,73 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "authorization request expired; restart the connection from your MCP client")
 		return
 	}
+	if s.accounts != nil {
+		user, userErr := s.accounts.CurrentUser(r)
+		if userErr != nil || user.ID != request.UserID || !s.accounts.ValidateCSRF(r, r.FormValue("user_csrf")) {
+			http.Error(w, "User session or CSRF validation failed", http.StatusForbidden)
+			return
+		}
+	} else if request.UserID != "" && request.UserID != "owner" {
+		http.Error(w, "Invalid authorization owner", http.StatusForbidden)
+		return
+	}
 	if r.FormValue("decision") != "approve" {
 		s.redirectError(w, request, "access_denied")
 		return
 	}
-	s.mu.Lock()
-	if time.Now().Before(s.blockedUntil) {
-		s.mu.Unlock()
-		http.Error(w, "Too many attempts", 429)
-		return
-	}
-	if !constantTimeEqual(r.FormValue("password"), s.password) {
-		s.failures++
-		if s.failures >= 5 {
-			s.blockedUntil = time.Now().Add(5 * time.Minute)
-			s.failures = 0
+	if s.accounts == nil {
+		s.mu.Lock()
+		if time.Now().Before(s.blockedUntil) {
+			s.mu.Unlock()
+			http.Error(w, "Too many attempts", 429)
+			return
 		}
+		if !constantTimeEqual(r.FormValue("password"), s.password) {
+			s.failures++
+			if s.failures >= 5 {
+				s.blockedUntil = time.Now().Add(5 * time.Minute)
+				s.failures = 0
+			}
+			s.mu.Unlock()
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = authorizeErrorTemplate.Execute(w, "Incorrect owner password. Return to your MCP client and retry authorization.")
+			return
+		}
+		s.failures = 0
 		s.mu.Unlock()
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusUnauthorized)
-		_ = authorizeErrorTemplate.Execute(w, "Incorrect owner password. Return to your MCP client and retry authorization.")
-		return
 	}
-	s.failures = 0
-	s.mu.Unlock()
 	code, err := randomToken(32)
 	if err != nil {
 		http.Error(w, "unable to complete authorization", http.StatusInternalServerError)
 		return
 	}
 	record := authCode{
-		ClientID: request.ClientID, RedirectURI: request.RedirectURI,
+		UserID: request.UserID, ClientID: request.ClientID, RedirectURI: request.RedirectURI,
 		Challenge: request.Challenge, Scope: request.Scope,
 		ExpiresAt: time.Now().Add(codeLifetime),
 	}
-	if err := putJSON(s.db, "oauth_codes", hashToken(code), record); err != nil {
+	codeRaw, err := json.Marshal(record)
+	if err != nil {
+		http.Error(w, "unable to complete authorization", http.StatusInternalServerError)
+		return
+	}
+	err = s.db.Update(func(tx *bolt.Tx) error {
+		if s.accounts != nil {
+			key := []byte(request.UserID + ":" + request.ClientID)
+			grant := clientAuthorization{UserID: request.UserID, ClientID: request.ClientID, CreatedAt: time.Now().UTC()}
+			grantRaw, marshalErr := json.Marshal(grant)
+			if marshalErr != nil {
+				return marshalErr
+			}
+			if err := tx.Bucket([]byte("client_authorizations")).Put(key, grantRaw); err != nil {
+				return err
+			}
+		}
+		return tx.Bucket([]byte("oauth_codes")).Put([]byte(hashToken(code)), codeRaw)
+	})
+	if err != nil {
 		http.Error(w, "unable to complete authorization", http.StatusInternalServerError)
 		return
 	}
@@ -469,7 +520,7 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, registered
 		return
 	}
 
-	s.issueTokens(w, registered.ID, record.Scope)
+	s.issueTokens(w, registered.ID, record.Scope, record.UserID)
 }
 
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request, registered client) {
@@ -525,7 +576,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, registered clie
 	})
 }
 
-func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope string) {
+func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope, userID string) {
 	access, err := randomToken(32)
 	if err != nil {
 		http.Error(w, "unable to issue token", http.StatusInternalServerError)
@@ -537,12 +588,19 @@ func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope string) {
 		return
 	}
 	now := time.Now().UTC()
+	if userID == "" {
+		userID = "owner"
+	}
+	accountID := userID
+	if userID == "owner" {
+		accountID = DefaultAccountID
+	}
 	accessRecord := tokenRecord{
-		ClientID: clientID, UserID: "owner", AccountID: DefaultAccountID, Scopes: strings.Fields(scope),
+		ClientID: clientID, UserID: userID, AccountID: accountID, Scopes: strings.Fields(scope),
 		ExpiresAt: now.Add(tokenLifetime),
 	}
 	refreshRecord := tokenRecord{
-		ClientID: clientID, UserID: "owner", AccountID: DefaultAccountID,
+		ClientID: clientID, UserID: userID, AccountID: accountID,
 		Scopes: strings.Fields(scope), ExpiresAt: now.Add(refreshLifetime),
 	}
 	if err := putJSON(s.db, "access_tokens", hashToken(access), accessRecord); err != nil {
@@ -703,11 +761,12 @@ button{width:100%;padding:12px;border:0;border-radius:9px;margin-top:12px;font-w
 small{color:#8190a4}
 </style></head><body><main>
 <h1>连接 Douyin MCP</h1>
-<p><strong>{{.ClientName}}</strong> 正在请求连接当前抖音账号。</p>
-<div class="scope"><strong>连接回调</strong><p>{{.RedirectURI}}</p><strong>协议范围</strong><p>{{.Scope}}</p><p>连接成功后，该账号的统一权限策略将应用于所有已连接的 AI 客户端；权限不会单独授予某个客户端。</p></div>
+<p><strong>{{.ClientName}}</strong> 正在请求连接你的抖音账号。</p>
+{{if .UserEmail}}<p>当前登录用户：<strong>{{.UserEmail}}</strong></p>{{end}}
+<div class="scope"><strong>连接回调</strong><p>{{.RedirectURI}}</p><strong>协议范围</strong><p>{{.Scope}}</p><p>每个邮箱用户拥有独立抖音账号、权限策略和连接记录；连接成功不会授权其他用户。</p></div>
 <form method="post" action="/oauth/authorize" autocomplete="off">
 <input type="hidden" name="request_id" value="{{.RequestID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label for="password">服务器管理密码</label><input id="password" type="password" name="password" required autocomplete="current-password">
+{{if not .LegacyOwner}}<input type="hidden" name="user_csrf" value="{{.UserCSRF}}">{{else}}<label for="password">服务器管理密码</label><input id="password" type="password" name="password" required autocomplete="current-password">{{end}}
 <button class="allow" type="submit" name="decision" value="approve">授权此连接</button>
 <button class="deny" type="submit" name="decision" value="deny" formnovalidate>取消</button>
 </form><p><small>仅在你主动发起连接时授权。撤销连接不会影响其他客户端或账号权限。</small></p>

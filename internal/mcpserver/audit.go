@@ -16,6 +16,7 @@ import (
 
 type auditEvent struct {
 	At         time.Time `json:"at"`
+	UserID     string    `json:"user_id,omitempty"`
 	AccountID  string    `json:"account_id"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	ClientID   string    `json:"client_id,omitempty"`
@@ -187,6 +188,9 @@ func (s *Server) recordAudit(event auditEvent) {
 	event.Tool = limitAuditText(event.Tool, 128)
 	event.Permission = limitAuditText(event.Permission, 24)
 	event.Outcome = limitAuditText(event.Outcome, 24)
+	if event.UserID == "" {
+		event.UserID = s.UserID
+	}
 	event.At = time.Now().UTC()
 	event.ExpiresAt = event.At.Add(30 * 24 * time.Hour)
 	key := fmt.Sprintf("%020d-%010d", event.At.UnixNano(), auditSequence.Add(1))
@@ -278,14 +282,30 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 			http.Error(w, "Invalid or revoked MCP credential", http.StatusUnauthorized)
 			return
 		}
-		policy, policyErr := authServer.GetAccountPolicy(info.AccountID)
+		currentUserID := s.UserID
+		if currentUserID == "" {
+			currentUserID = "owner"
+		}
+		if info.UserID != currentUserID {
+			http.Error(w, "MCP credential belongs to another user", http.StatusUnauthorized)
+			return
+		}
+		policyServer := authServer
+		if currentUserID != "owner" {
+			policyServer = oauth.New(s.DB, s.BaseURL, "")
+			if info.AccountID != currentUserID {
+				http.Error(w, "Invalid account identity", http.StatusUnauthorized)
+				return
+			}
+		}
+		policy, policyErr := policyServer.GetAccountPolicy(info.AccountID)
 		if policyErr != nil {
 			http.Error(w, "Account policy unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		for _, call := range calls {
 			permission := s.permissionForCall(call)
-			if !accountAllows(policy, permission) {
+			if !accountAllows(policy, permission) || (currentUserID != "owner" && permission == "maintenance") {
 				s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: permission, Outcome: "denied", StatusCode: http.StatusForbidden})
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Cache-Control", "no-store")
