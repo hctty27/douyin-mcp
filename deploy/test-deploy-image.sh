@@ -34,6 +34,16 @@ case "$1 $2" in
   *) echo "Unexpected docker invocation: $*" >&2; exit 4 ;;
 esac
 MOCK
+cat > "$tmp/bin/bash" <<'MOCK'
+#!/bin/bash
+if [[ "${1:-}" == "deploy/assemble-image.sh" ]]; then
+  [[ "${2:-}" == ghcr.io/hctty27/douyin-mcp:* || "${2:-}" == ghcr.io/hctty27/douyin-mcp@sha256:* ]] || exit 4
+  [[ "${MOCK_ASSEMBLE_FAIL:-0}" == 0 ]] || exit 1
+  echo "$NEW"
+else
+  exec /bin/bash "$@"
+fi
+MOCK
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/curl"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sleep"
 chmod +x "$tmp/bin/"*
@@ -45,6 +55,8 @@ bash deploy/deploy-image.sh --rollback
 if MOCK_FAIL_NEW=1 bash deploy/deploy-image.sh v0.1.1; then echo "Expected failure"; exit 1; fi
 [[ "$(cat "$MOCK_STATE/running")" == "$OLD" ]]
 if MOCK_PULL_FAIL=1 bash deploy/deploy-image.sh v0.1.1; then echo "Expected pull failure"; exit 1; fi
+[[ "$(cat "$MOCK_STATE/running")" == "$OLD" ]]
+if MOCK_ASSEMBLE_FAIL=1 bash deploy/deploy-image.sh v0.1.1; then echo "Expected assembly failure"; exit 1; fi
 [[ "$(cat "$MOCK_STATE/running")" == "$OLD" ]]
 if bash deploy/deploy-image.sh latest; then echo "Expected rejection"; exit 1; fi
 echo "Deployment and rollback control-flow tests passed"

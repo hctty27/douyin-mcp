@@ -845,7 +845,7 @@ func claimPending(db *store.Store, code string) (pendingWrite, error) {
 		rawPolicy := policies.Get([]byte(oauth.DefaultAccountID))
 		if rawPolicy == nil || json.Unmarshal(rawPolicy, &policy) != nil ||
 			!accountAllows(policy, operationPermission(pending.Operation)) {
-			return errors.New("account permission denied; enable the operation group and prepare a new approval")
+			return errors.New("account permission denied; operation has not been claimed")
 		}
 		pending.Status = "executing"
 		updated, err := json.Marshal(pending)

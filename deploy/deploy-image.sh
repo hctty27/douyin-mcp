@@ -27,9 +27,9 @@ else
   ref="$registry:$target"
   if [[ "$target" == sha256:* ]]; then ref="$registry@$target"; fi
   docker pull --platform linux/amd64 "$ref"
-  new=$(docker image inspect "$ref" --format '{{.Id}}')
-  echo "Pulled immutable digest:"
+  echo "Pulled immutable wrapper digest:"
   docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}'
+  new=$(bash deploy/assemble-image.sh "$ref")
 fi
 [[ "$new" =~ ^sha256:[a-f0-9]{64}$ && "$old" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
 if [[ "$new" == "$old" ]]; then

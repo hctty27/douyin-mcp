@@ -40,10 +40,13 @@ jobs:
           persist-credentials: false
       - name: Check deployment scripts
         run: |
-          bash -n deploy/deploy-image.sh deploy/smoke-image.sh deploy/test-deploy-image.sh
+          bash -n deploy/deploy-image.sh deploy/smoke-image.sh deploy/test-deploy-image.sh deploy/assemble-image.sh
           bash deploy/test-deploy-image.sh
           docker compose config --quiet
-      - name: Build Linux AMD64 image
-        run: docker build --platform linux/amd64 -t douyin-mcp:ci .
-      - name: Isolated image smoke test
-        run: bash deploy/smoke-image.sh douyin-mcp:ci
+      - name: Build Linux AMD64 application wrapper
+        run: docker build --platform linux/amd64 --target wrapper -t douyin-mcp:ci .
+      - name: Assemble and test isolated image
+        run: |
+          assembled=$(bash deploy/assemble-image.sh douyin-mcp:ci)
+          bash deploy/smoke-image.sh "$assembled"
+          docker run --rm --network none --entrypoint /bin/sh douyin-mcp:ci -c 'test ! -e /usr/local/bin/douyin-open-cli && test ! -e /opt/douyin-open-cli'

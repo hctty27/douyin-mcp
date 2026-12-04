@@ -38,17 +38,14 @@ jobs:
           test -z "$(gofmt -l ./cmd ./internal)"
           go test ./...
           go vet ./...
-          bash -n deploy/deploy-image.sh deploy/smoke-image.sh
+          bash -n deploy/deploy-image.sh deploy/smoke-image.sh deploy/assemble-image.sh
           bash deploy/test-deploy-image.sh
-      - name: Build and smoke-test Linux AMD64 image
+      - name: Build and test application-only wrapper
         run: |
-          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$GITHUB_REF_NAME" -t douyin-mcp:release .
-          bash deploy/smoke-image.sh douyin-mcp:release
-      - name: Require confirmed CLI redistribution authorization
-        env:
-          CLI_REDISTRIBUTION_ALLOWED: ${{ vars.DOUYIN_CLI_REDISTRIBUTION_ALLOWED }}
-        run: |
-          test "$CLI_REDISTRIBUTION_ALLOWED" = "true" || { echo "Bundled CLI redistribution permission has not been confirmed; publishing blocked." >&2; exit 1; }
+          docker build --platform linux/amd64 --target wrapper --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$GITHUB_REF_NAME" -t douyin-mcp:release .
+          assembled=$(bash deploy/assemble-image.sh douyin-mcp:release)
+          bash deploy/smoke-image.sh "$assembled"
+          docker run --rm --network none --entrypoint /bin/sh douyin-mcp:release -c 'test ! -e /usr/local/bin/douyin-open-cli && test ! -e /opt/douyin-open-cli'
       - name: Publish verified image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -58,7 +55,7 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-          # Publish the exact image that passed the smoke test.
+          # Publish only the verified wrapper, not the locally assembled CLI image.
           for tag in "$GITHUB_REF_NAME" "sha-$GITHUB_SHA" latest; do
             docker tag douyin-mcp:release "$image:$tag"
             docker push "$image:$tag"
