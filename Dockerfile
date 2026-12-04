@@ -9,10 +9,9 @@ ARG DOUYIN_CLI_SHA256
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tar coreutils \
     && rm -rf /var/lib/apt/lists/*
-COPY vendor-cli/ /archives/
 RUN set -eux; \
     archive="douyin-open-cli-${DOUYIN_CLI_VERSION}-linux-amd64.tar.gz"; \
-    cp "/archives/${archive}" "/tmp/${archive}"; \
+    curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 --proto "=https" --proto-redir "=https" "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/${archive}" -o "/tmp/${archive}"; \
     echo "${DOUYIN_CLI_SHA256}  /tmp/${archive}" | sha256sum -c -; \
     mkdir -p /out/skills; \
     tar -xzf "/tmp/${archive}" -C /out douyin-open-cli skills/douyin-open-cli; \

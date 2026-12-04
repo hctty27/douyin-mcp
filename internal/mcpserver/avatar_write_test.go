@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hctty27/douyin-mcp/internal/cli"
+	"github.com/hctty27/douyin-mcp/internal/oauth"
 	"github.com/hctty27/douyin-mcp/internal/store"
 	"github.com/hctty27/douyin-mcp/internal/upload"
 )
@@ -74,6 +75,10 @@ func TestAvatarApprovedWriteAndReplay(t *testing.T) {
 	}
 	if avatarApprove(t, s, code, false) != 200 {
 		t.Fatal("approval failed")
+	}
+	authServer := oauth.New(s.DB, s.BaseURL, s.OwnerPassword)
+	if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read", "avatar"}); err != nil {
+		t.Fatal(err)
 	}
 	_, result, e := s.confirmWrite(context.Background(), ConfirmWriteArgs{code})
 	if e != nil || result["status"] != "completed" {

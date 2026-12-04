@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hctty27/douyin-mcp/internal/cli"
+	"github.com/hctty27/douyin-mcp/internal/oauth"
 	"github.com/hctty27/douyin-mcp/internal/store"
 	"github.com/hctty27/douyin-mcp/internal/upload"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -833,6 +834,18 @@ func claimPending(db *store.Store, code string) (pendingWrite, error) {
 		}
 		if pending.Status != "approved" {
 			return errors.New("browser approval required, or operation already used")
+		}
+		// Authorize at the atomic claim, not only at HTTP admission.
+		// A policy change committed before this transaction must block execution.
+		var policy oauth.AccountPolicy
+		policies := tx.Bucket([]byte("account_policies"))
+		if policies == nil {
+			return errors.New("account policy storage unavailable")
+		}
+		rawPolicy := policies.Get([]byte(oauth.DefaultAccountID))
+		if rawPolicy == nil || json.Unmarshal(rawPolicy, &policy) != nil ||
+			!accountAllows(policy, operationPermission(pending.Operation)) {
+			return errors.New("account permission denied; enable the operation group and prepare a new approval")
 		}
 		pending.Status = "executing"
 		updated, err := json.Marshal(pending)

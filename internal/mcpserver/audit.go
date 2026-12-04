@@ -130,7 +130,11 @@ func (s *Server) permissionForCall(call auditCall) string {
 	if len(code) != 39 || getJSON(s.DB, "pending_writes", code, &pending) != nil {
 		return "unknown"
 	}
-	switch pending.Operation {
+	return operationPermission(pending.Operation)
+}
+
+func operationPermission(operation string) string {
+	switch operation {
 	case "self.update":
 		return "maintenance"
 	case "auth.logout", "comment.create", "comment.reply", "video.upload", "video.upload-image", "video.publish":
@@ -218,11 +222,23 @@ func responseOutcome(status int, body []byte) string {
 	var response struct {
 		Error  json.RawMessage `json:"error"`
 		Result struct {
-			IsError bool `json:"isError"`
+			IsError           bool `json:"isError"`
+			StructuredContent struct {
+				Status string `json:"status"`
+			} `json:"structuredContent"`
 		} `json:"result"`
 	}
-	if json.Unmarshal(body, &response) == nil && (len(response.Error) > 0 || response.Result.IsError) {
+	if status == http.StatusAccepted {
+		return "accepted"
+	}
+	if json.Unmarshal(body, &response) != nil {
+		return "unverified"
+	}
+	if len(response.Error) > 0 || response.Result.IsError {
 		return "failed"
+	}
+	if response.Result.StructuredContent.Status == "outcome_unknown" {
+		return "outcome_unknown"
 	}
 	return "success"
 }

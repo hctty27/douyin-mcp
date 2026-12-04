@@ -44,6 +44,11 @@ jobs:
         run: |
           docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$GITHUB_REF_NAME" -t douyin-mcp:release .
           bash deploy/smoke-image.sh douyin-mcp:release
+      - name: Require confirmed CLI redistribution authorization
+        env:
+          CLI_REDISTRIBUTION_ALLOWED: ${{ vars.DOUYIN_CLI_REDISTRIBUTION_ALLOWED }}
+        run: |
+          test "$CLI_REDISTRIBUTION_ALLOWED" = "true" || { echo "Bundled CLI redistribution permission has not been confirmed; publishing blocked." >&2; exit 1; }
       - name: Publish verified image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

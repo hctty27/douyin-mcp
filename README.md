@@ -92,3 +92,9 @@ The deployment script pulls before changing anything, verifies the official CLI 
     bash deploy/deploy-image.sh --rollback
 
 Do not use docker compose up --build for routine releases. CLI upgrades must be prepared in GitHub (pin version and checksum, update vendor archive, test and tag) rather than run the legacy host-side deploy/update-cli.sh. A container rollback is not a database rollback; keep a verified data backup before migrations. It does not revert real Douyin operations. The scripts do not run any business calls. Set DOUYIN_MCP_VERIFY_URL to the correct HTTPS health endpoint for another deployment.
+
+## Official CLI distribution safeguard
+
+The official CLI archive is no longer tracked by new revisions. Docker builds download the pinned official artifact directly over HTTPS and verify its existing SHA-256 pin. The existing repository history still contains the initial archive; this change does not rewrite history. The release workflow deliberately blocks publishing a bundled CLI image unless the maintainer has confirmed redistribution authorization and set DOUYIN_CLI_REDISTRIBUTION_ALLOWED=true. A private registry is not evidence of redistribution permission. The alternative is publishing an application-only wrapper image and installing the CLI directly from the official source on the deployment host.
+
+An approved write is also checked against the current account policy inside the atomic execution claim transaction. Policy changes do not cancel a write that has already been claimed. SSE acknowledgements are recorded as accepted rather than confirmed business success.
