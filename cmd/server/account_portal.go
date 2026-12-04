@@ -21,10 +21,10 @@ type accountPortal struct {
 
 type accountPortalView struct {
 	Email, CreatedAt, DouyinStatus, DouyinExpiry, CSRF, BaseURL string
-	NewToken, NewTokenName                             string
-	CanWrite, CanAvatar, CanMaintenance                bool
-	Clients                                            []accountClientView
-	Tokens                                             []accountTokenView
+	NewToken, NewTokenName                                      string
+	CanWrite, CanAvatar, CanMaintenance                         bool
+	Clients                                                     []accountClientView
+	Tokens                                                      []accountTokenView
 }
 
 type accountClientView struct {

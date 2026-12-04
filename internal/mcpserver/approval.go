@@ -45,16 +45,22 @@ func (s *Server) ApprovalHandler() http.Handler {
 			return
 		}
 		owner := p.UserID
-		if owner == "" { owner = "owner" }
-		if owner != s.UserID {
+		if owner == "" {
+			owner = "owner"
+		}
+		currentUserID := s.UserID
+		if currentUserID == "" {
+			currentUserID = "owner"
+		}
+		if owner != currentUserID {
 			http.NotFound(w, r)
 			return
 		}
-		userMode := s.Accounts != nil && s.UserID != "owner"
+		userMode := s.Accounts != nil && currentUserID != "owner"
 		var userEmail, csrf string
 		if userMode {
 			user, err := s.Accounts.CurrentUser(r)
-			if err != nil || user.ID != s.UserID {
+			if err != nil || user.ID != currentUserID {
 				if r.Method == http.MethodGet {
 					http.Redirect(w, r, "/login?return_to="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 				} else {
@@ -119,8 +125,10 @@ func (s *Server) ApprovalHandler() http.Handler {
 					return err
 				}
 				owner := p.UserID
-				if owner == "" { owner = "owner" }
-				if owner != s.UserID || p.Status != "pending" || time.Now().After(p.ExpiresAt) {
+				if owner == "" {
+					owner = "owner"
+				}
+				if owner != currentUserID || p.Status != "pending" || time.Now().After(p.ExpiresAt) {
 					return errors.New("expired, used or foreign operation")
 				}
 				p.Status = "approved"

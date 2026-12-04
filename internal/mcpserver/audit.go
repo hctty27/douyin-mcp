@@ -188,7 +188,9 @@ func (s *Server) recordAudit(event auditEvent) {
 	event.Tool = limitAuditText(event.Tool, 128)
 	event.Permission = limitAuditText(event.Permission, 24)
 	event.Outcome = limitAuditText(event.Outcome, 24)
-	if event.UserID == "" { event.UserID = s.UserID }
+	if event.UserID == "" {
+		event.UserID = s.UserID
+	}
 	event.At = time.Now().UTC()
 	event.ExpiresAt = event.At.Add(30 * 24 * time.Hour)
 	key := fmt.Sprintf("%020d-%010d", event.At.UnixNano(), auditSequence.Add(1))
@@ -280,7 +282,11 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 			http.Error(w, "Invalid or revoked MCP credential", http.StatusUnauthorized)
 			return
 		}
-		if info.UserID != s.UserID {
+		currentUserID := s.UserID
+		if currentUserID == "" {
+			currentUserID = "owner"
+		}
+		if info.UserID != currentUserID {
 			http.Error(w, "MCP credential belongs to another user", http.StatusUnauthorized)
 			return
 		}

@@ -239,7 +239,6 @@ func serve() error {
 	}
 }
 
-
 func tenantMCPHandler(tenants *tenantRegistry, oauthServer *oauth.Server, cfg config, legacySSE bool) http.Handler {
 	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Fields(r.Header.Get("Authorization"))

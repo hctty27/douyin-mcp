@@ -57,7 +57,6 @@ type clientAuthorization struct {
 	RevokedAt time.Time "json:\"revoked_at,omitempty\""
 }
 
-
 var validPermissions = map[string]bool{
 	"read": true, "write": true, "avatar": true, "maintenance": true,
 }

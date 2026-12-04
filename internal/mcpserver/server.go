@@ -195,7 +195,9 @@ func New(cliRunner *cli.Runner, db *store.Store, uploads *upload.Manager, baseUR
 }
 
 func (s *Server) SetUserContext(userID string, manager *accounts.Manager) {
-	if strings.TrimSpace(userID) != "" { s.UserID = userID }
+	if strings.TrimSpace(userID) != "" {
+		s.UserID = userID
+	}
 	s.Accounts = manager
 }
 
@@ -205,10 +207,18 @@ func (s *Server) BeginDouyinLogin(ctx context.Context) (*mcp.CallToolResult, map
 
 func (s *Server) HasPendingWrite(code string) bool {
 	var pending pendingWrite
-	if getJSON(s.DB, "pending_writes", code, &pending) != nil { return false }
+	if getJSON(s.DB, "pending_writes", code, &pending) != nil {
+		return false
+	}
 	owner := pending.UserID
-	if owner == "" { owner = "owner" }
-	return owner == s.UserID && (pending.Status == "pending" || pending.Status == "approved") && time.Now().Before(pending.ExpiresAt)
+	if owner == "" {
+		owner = "owner"
+	}
+	currentUserID := s.UserID
+	if currentUserID == "" {
+		currentUserID = "owner"
+	}
+	return owner == currentUserID && (pending.Status == "pending" || pending.Status == "approved") && time.Now().Before(pending.ExpiresAt)
 }
 
 func (s *Server) Build() *mcp.Server {

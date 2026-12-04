@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/crypto/argon2"
 	bolt "go.etcd.io/bbolt"
+	"golang.org/x/crypto/argon2"
 
 	"github.com/hctty27/douyin-mcp/internal/store"
 )
@@ -98,7 +98,7 @@ func (m *Manager) Register(email, password string) (User, error) {
 	}
 	now := time.Now().UTC()
 	record := userRecord{
-		User: User{ID: id, Email: email, Role: "user", CreatedAt: now, UpdatedAt: now},
+		User:         User{ID: id, Email: email, Role: "user", CreatedAt: now, UpdatedAt: now},
 		PasswordHash: hash,
 	}
 	raw, err := json.Marshal(record)
@@ -428,15 +428,21 @@ func verifyPassword(password, encoded string) bool {
 		switch kv[0] {
 		case "m":
 			n, err := strconv.ParseUint(kv[1], 10, 32)
-			if err != nil { return false }
+			if err != nil {
+				return false
+			}
 			memory = uint32(n)
 		case "t":
 			n, err := strconv.ParseUint(kv[1], 10, 32)
-			if err != nil { return false }
+			if err != nil {
+				return false
+			}
 			iterations = uint32(n)
 		case "p":
 			n, err := strconv.ParseUint(kv[1], 10, 8)
-			if err != nil { return false }
+			if err != nil {
+				return false
+			}
 			parallel = uint8(n)
 		default:
 			return false

@@ -112,7 +112,9 @@ func (s *Server) VerifyBearerToken(ctx context.Context, token string, _ *http.Re
 			return nil, fmt.Errorf("%w: bearer token expired", auth.ErrInvalidToken)
 		}
 		userID := api.UserID
-		if userID == "" { userID = "owner" }
+		if userID == "" {
+			userID = "owner"
+		}
 		return &auth.TokenInfo{
 			UserID: userID, Scopes: []string{scopeMCP}, Expiration: api.ExpiresAt,
 		}, nil
@@ -586,9 +588,13 @@ func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope, userID stri
 		return
 	}
 	now := time.Now().UTC()
-	if userID == "" { userID = "owner" }
+	if userID == "" {
+		userID = "owner"
+	}
 	accountID := userID
-	if userID == "owner" { accountID = DefaultAccountID }
+	if userID == "owner" {
+		accountID = DefaultAccountID
+	}
 	accessRecord := tokenRecord{
 		ClientID: clientID, UserID: userID, AccountID: accountID, Scopes: strings.Fields(scope),
 		ExpiresAt: now.Add(tokenLifetime),
