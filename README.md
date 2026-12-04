@@ -9,11 +9,11 @@ A self-hosted multi-user remote MCP server. Each registered email account owns a
 - **Every email user has an isolated Douyin account workspace:** a separate official CLI auth directory, CLI home directory, state database, upload directory, pending approvals and audit history.
 - OAuth Dynamic Client Registration identifies the AI application, while each OAuth authorization grant, access token and refresh token is bound to the specific signed-in user.
 - Static Bearer Tokens are also user-scoped. A user can list and revoke only their own tokens and AI client connections.
-- Every user has an independent permission policy. Read-only is the default; write, AI-avatar and maintenance groups must be explicitly enabled by that user.
+- Every user has an independent permission policy. Read-only is the default. Users may enable write and AI-avatar groups; CLI maintenance is restricted to the administrator workspace.
 - Every external write still requires a separate one-time browser approval. The approval page requires the same email account that owns the pending operation.
 - The legacy `/admin` console remains the platform-owner console. It is separate from ordinary email user accounts.
 
-The email address is not verified. Users do not need mailbox access to register, but a mistyped address cannot be recovered through email. The first version does not include password reset or email change; users must retain their password.
+The email address is not verified. Users do not need mailbox access to register, but a mistyped address cannot be recovered through email. The first version does not include password reset or email change; users must retain their password. Registration and login have server-wide rate limits; additional edge abuse controls are recommended for public deployment.
 
 ## MCP transports
 
@@ -26,14 +26,14 @@ The server implements standard MCP transports and OAuth discovery. Actual compat
 
 - ChatGPT, Gemini, Claude, Cursor and Codex: use the remote MCP connection flow and OAuth where supported.
 - QwenWork: its official connector supports Streamable HTTP / SSE and custom Authorization headers. Create a Bearer Token in /account (or /admin for the legacy owner) and configure Authorization: Bearer YOUR_TOKEN.
-- Doubao Work: choose HTTP, set the /mcp URL and Authorization: Bearer YOUR_TOKEN. See https://cloud.baidu.com/doc/OCR/s/2mwn8vni7 for the documented custom connector workflow. WorkBuddy also supports the same header with Streamable HTTP or SSE. Actual Douyin MCP client tests are still required.
+- Doubao Work and other clients: use `/mcp` or `/sse` with a user-scoped Bearer Token only if that product/version supports remote MCP and custom Authorization headers. Actual client interoperability must be validated separately.
 
 ## Account permission groups
 
 - read: account status, profile, works, search, comments/history queries
 - write: comments, replies, video/image upload and publishing workflows
 - avatar: AI avatar, high-code avatar and related upload workflows
-- maintenance: official CLI version maintenance
+- maintenance: official CLI version maintenance (administrator-only)
 
 Unknown tools fail closed. Enabling a permission group does not bypass per-operation browser approval for business writes. User permission policies are keyed by the internal user ID, not by the AI client.
 
