@@ -98,6 +98,12 @@ func (m *Manager) Create(kind string) (Ticket, string, error) {
 	return t, m.baseURL + "/upload/" + token, nil
 }
 
+// HasToken reports whether this manager owns a live upload link token.
+func (m *Manager) HasToken(token string) bool {
+	t, err := m.getByToken(token)
+	return err == nil && time.Now().Before(t.ExpiresAt) && (t.Status == "pending" || t.Status == "uploading")
+}
+
 func (m *Manager) Get(id string) (Ticket, error) {
 	var t Ticket
 	data, err := m.db.Get("upload_tickets", []byte(id))

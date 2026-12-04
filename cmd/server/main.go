@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hctty27/douyin-mcp/internal/accounts"
 	"github.com/hctty27/douyin-mcp/internal/cli"
 	"github.com/hctty27/douyin-mcp/internal/mcpserver"
 	"github.com/hctty27/douyin-mcp/internal/oauth"
@@ -111,8 +112,11 @@ func serve() error {
 	}
 
 	app := mcpserver.New(runner, db, uploads, cfg.PublicBaseURL, cfg.OwnerPassword)
-	douyinMCP := app.Build()
 	oauthServer := oauth.New(db, cfg.PublicBaseURL, cfg.OwnerPassword)
+	userAccounts := accounts.New(db, cfg.PublicBaseURL)
+	oauthServer.SetAccountManager(userAccounts)
+	tenants := newTenantRegistry(cfg, app, userAccounts)
+	defer tenants.Close()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -127,34 +131,42 @@ func serve() error {
 	})
 
 	oauthServer.Register(mux)
+	userAccounts.RegisterHTTPHandlers(mux)
 	app.RegisterPortal(mux, oauthServer)
-	mux.Handle("/approve/", app.ApprovalHandler())
-	mux.Handle("/login/", app.LoginHandler())
-	mux.Handle("/upload/", uploads.Handler())
+	registerAccountPortal(mux, cfg.PublicBaseURL, userAccounts, oauthServer, tenants)
 
-	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-		return douyinMCP
-	}, &mcp.StreamableHTTPOptions{
-		Stateless:           true,
-		JSONResponse:        true,
-		MaxRequestBodyBytes: 1 << 20,
-	})
-	auditedMCP := auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
-		Scopes: []string{"mcp"}, ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
-	})(app.AuditHandler(oauthServer, mcpHandler))
-	mux.Handle("/mcp", auditedMCP)
-	mux.Handle("/mcp/", auditedMCP)
+	mux.Handle("/approve/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		code := strings.TrimPrefix(r.URL.Path, "/approve/")
+		tenant := tenants.FindPendingWrite(code)
+		if tenant == nil {
+			http.NotFound(w, r)
+			return
+		}
+		tenant.ApprovalHandler().ServeHTTP(w, r)
+	}))
+	mux.Handle("/login/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/login/"), "/", 2)[0]
+		tenant := tenants.FindLoginToken(token)
+		if tenant == nil {
+			http.Error(w, "登录链接已过期或失效，请返回 AI 客户端 重新发起登录。", http.StatusGone)
+			return
+		}
+		tenant.LoginHandler().ServeHTTP(w, r)
+	}))
+	mux.Handle("/upload/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/upload/"), "/", 2)[0]
+		tenant := tenants.FindUploadToken(token)
+		if tenant == nil {
+			http.NotFound(w, r)
+			return
+		}
+		tenant.Upload.Handler().ServeHTTP(w, r)
+	}))
 
-	// Legacy SSE remains available for MCP clients that have not moved to
-	// Streamable HTTP. New clients should prefer /mcp.
-	sseHandler := mcp.NewSSEHandler(func(*http.Request) *mcp.Server {
-		return douyinMCP
-	}, nil)
-	auditedSSE := auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
-		Scopes: []string{"mcp"}, ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
-	})(app.AuditHandler(oauthServer, sseHandler))
-	mux.Handle("/sse", auditedSSE)
-	mux.Handle("/sse/", auditedSSE)
+	mux.Handle("/mcp", tenantMCPHandler(tenants, oauthServer, cfg, false))
+	mux.Handle("/mcp/", tenantMCPHandler(tenants, oauthServer, cfg, false))
+	mux.Handle("/sse", tenantMCPHandler(tenants, oauthServer, cfg, true))
+	mux.Handle("/sse/", tenantMCPHandler(tenants, oauthServer, cfg, true))
 
 	handler := securityHeaders(limitPublicRequests(mux))
 	server := &http.Server{
@@ -213,6 +225,43 @@ func serve() error {
 		defer cancel()
 		return server.Shutdown(ctx)
 	}
+}
+
+
+func tenantMCPHandler(tenants *tenantRegistry, oauthServer *oauth.Server, cfg config, legacySSE bool) http.Handler {
+	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Fields(r.Header.Get("Authorization"))
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			http.Error(w, "Missing bearer token", http.StatusUnauthorized)
+			return
+		}
+		info, err := oauthServer.ClientForAccessToken(parts[1])
+		if err != nil {
+			http.Error(w, "Invalid or revoked MCP credential", http.StatusUnauthorized)
+			return
+		}
+		tenant, err := tenants.Get(info.UserID)
+		if err != nil {
+			http.Error(w, "User workspace unavailable", http.StatusForbidden)
+			return
+		}
+		var next http.Handler
+		if legacySSE {
+			next = mcp.NewSSEHandler(func(*http.Request) *mcp.Server {
+				return tenant.Build()
+			}, nil)
+		} else {
+			next = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+				return tenant.Build()
+			}, &mcp.StreamableHTTPOptions{
+				Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20,
+			})
+		}
+		tenant.AuditHandler(oauthServer, next).ServeHTTP(w, r)
+	})
+	return auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
+		Scopes: []string{"mcp"}, ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
+	})(dispatch)
 }
 
 func healthcheck() {
@@ -285,8 +334,16 @@ func limitPublicRequests(next http.Handler) http.Handler {
 			limit = 30
 		case "/mcp", "/mcp/", "/sse", "/sse/":
 			limit = 180
-		case "/admin/login":
+		case "/admin/login", "/login":
 			limit = 20
+		case "/register":
+			limit = 10
+		case "/logout":
+			limit = 30
+		case "/account/douyin-login":
+			limit = 20
+		case "/account/permissions", "/account/tokens/create", "/account/tokens/revoke", "/account/clients/revoke":
+			limit = 60
 		case "/admin/logout", "/admin/douyin-login", "/admin/account/permissions", "/admin/tokens/create", "/admin/tokens/revoke", "/admin/clients/revoke":
 			limit = 60
 		default:

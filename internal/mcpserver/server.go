@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hctty27/douyin-mcp/internal/accounts"
 	"github.com/hctty27/douyin-mcp/internal/cli"
 	"github.com/hctty27/douyin-mcp/internal/oauth"
 	"github.com/hctty27/douyin-mcp/internal/store"
@@ -27,6 +28,8 @@ type Server struct {
 	avatarEpoch   string
 	BaseURL       string
 	OwnerPassword string
+	UserID        string
+	Accounts      *accounts.Manager
 	CLI           *cli.Runner
 	DB            *store.Store
 	Upload        *upload.Manager
@@ -176,6 +179,7 @@ type ConfirmWriteArgs struct {
 
 type pendingWrite struct {
 	Code      string         `json:"code"`
+	UserID    string         `json:"user_id,omitempty"`
 	Operation string         `json:"operation"`
 	Arguments map[string]any `json:"arguments"`
 	Summary   string         `json:"summary"`
@@ -187,7 +191,24 @@ type pendingWrite struct {
 
 func New(cliRunner *cli.Runner, db *store.Store, uploads *upload.Manager, baseURL, ownerPassword string) *Server {
 	epoch, _ := confirmationCode()
-	return &Server{avatarEpoch: epoch, BaseURL: strings.TrimRight(baseURL, "/"), OwnerPassword: ownerPassword, CLI: cliRunner, DB: db, Upload: uploads}
+	return &Server{avatarEpoch: epoch, BaseURL: strings.TrimRight(baseURL, "/"), OwnerPassword: ownerPassword, UserID: "owner", CLI: cliRunner, DB: db, Upload: uploads}
+}
+
+func (s *Server) SetUserContext(userID string, manager *accounts.Manager) {
+	if strings.TrimSpace(userID) != "" { s.UserID = userID }
+	s.Accounts = manager
+}
+
+func (s *Server) BeginDouyinLogin(ctx context.Context) (*mcp.CallToolResult, map[string]any, error) {
+	return s.authLoginBegin(ctx)
+}
+
+func (s *Server) HasPendingWrite(code string) bool {
+	var pending pendingWrite
+	if getJSON(s.DB, "pending_writes", code, &pending) != nil { return false }
+	owner := pending.UserID
+	if owner == "" { owner = "owner" }
+	return owner == s.UserID && (pending.Status == "pending" || pending.Status == "approved") && time.Now().Before(pending.ExpiresAt)
 }
 
 func (s *Server) Build() *mcp.Server {
@@ -624,7 +645,7 @@ func (s *Server) prepareUpload(uploadID, kind string) (*mcp.CallToolResult, map[
 	}
 	summary := fmt.Sprintf("向抖音上传%s：%s\n文件大小：%d 字节\nSHA-256：%s", label, ticket.Name, ticket.Size, ticket.SHA256)
 	pending := pendingWrite{
-		Code: code, Operation: operation,
+		Code: code, UserID: s.UserID, Operation: operation,
 		Arguments: map[string]any{"upload_id": ticket.ID, "file_path": ticket.Path, "name": ticket.Name, "size": ticket.Size, "sha256": ticket.SHA256},
 		Summary:   summary, Status: "pending", CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().Add(10 * time.Minute),
 	}
@@ -639,7 +660,7 @@ func (s *Server) prepareUpload(uploadID, kind string) (*mcp.CallToolResult, map[
 		"status": "owner_approval_required", "operation": operation, "summary": summary,
 		"confirmation_code": code, "approval_url": s.BaseURL + "/approve/" + code,
 		"expires_at":   pending.ExpiresAt.Format(time.RFC3339),
-		"instructions": "用户必须打开 approval_url，核对文件名、大小和 SHA-256，并输入服务器所有者密码点击批准。批准前服务器会拒绝执行。",
+		"instructions": "用户必须打开 approval_url，核对文件名、大小和 SHA-256，并使用当前登录的邮箱账号明确批准。批准前服务器会拒绝执行。",
 	}, nil
 }
 
@@ -709,7 +730,7 @@ func (s *Server) prepareWrite(a PrepareWriteArgs) (*mcp.CallToolResult, map[stri
 	}
 	now := time.Now().UTC()
 	pending := pendingWrite{
-		Code: code, Operation: a.Operation, Arguments: args, Summary: summary,
+		Code: code, UserID: s.UserID, Operation: a.Operation, Arguments: args, Summary: summary,
 		Status: "pending", CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute),
 	}
 	data, err := json.Marshal(pending)
@@ -726,7 +747,7 @@ func (s *Server) prepareWrite(a PrepareWriteArgs) (*mcp.CallToolResult, map[stri
 		"confirmation_code": code,
 		"approval_url":      s.BaseURL + "/approve/" + code,
 		"expires_at":        pending.ExpiresAt.Format(time.RFC3339),
-		"instructions":      "请展示完整 summary 和 approval_url。用户必须在独立网页核对并输入服务器所有者密码批准。不得在聊天中索取密码。",
+		"instructions":      "请展示完整 summary 和 approval_url。用户必须使用当前登录的邮箱账号在独立网页核对并明确批准。不得在聊天中索取密码。",
 	}, nil
 }
 
