@@ -17,16 +17,16 @@ The email address is not verified. Users do not need mailbox access to register,
 
 ## MCP transports
 
-- Streamable HTTP: /mcp (preferred)
-- Legacy HTTP+SSE: /sse (for clients that have not migrated to Streamable HTTP)
+- Streamable HTTP: /mcp (the only supported MCP transport)
+- Legacy HTTP+SSE clients must migrate to Streamable HTTP.
 
 ## Client compatibility
 
-The server implements standard MCP transports and OAuth discovery. Actual compatibility still depends on each product/version and its available connection features.
+The server implements Streamable HTTP and OAuth discovery. Actual compatibility still depends on each product/version and its available connection features.
 
 - ChatGPT, Gemini, Claude, Cursor and Codex: use the remote MCP connection flow and OAuth where supported.
-- QwenWork: its official connector supports Streamable HTTP / SSE and custom Authorization headers. Create a Bearer Token in /account (or /admin for the legacy owner) and configure Authorization: Bearer YOUR_TOKEN.
-- Doubao Work and other clients: use `/mcp` or `/sse` with a user-scoped Bearer Token only if that product/version supports remote MCP and custom Authorization headers. Actual client interoperability must be validated separately.
+- QwenWork: its official connector supports Streamable HTTP and custom Authorization headers. Create a Bearer Token in /account (or /admin for the legacy owner) and configure Authorization: Bearer YOUR_TOKEN.
+- Doubao Work and other clients: use `/mcp` with a user-scoped Bearer Token only if that product/version supports remote MCP and custom Authorization headers. Actual client interoperability must be validated separately.
 
 ## Account permission groups
 
@@ -105,4 +105,4 @@ Do not use docker compose up --build for routine releases. CLI upgrades must be 
 
 The official CLI archive is no longer tracked by new revisions. Docker builds download the pinned official artifact directly over HTTPS and verify its existing SHA-256 pin. The existing repository history still contains the initial archive; this change does not rewrite history. The GHCR release workflow publishes only the application-only wrapper, which has no official CLI files. On the deployment host, deploy/assemble-image.sh downloads the pinned archive directly from the official source, verifies it and creates the final local runtime image. Never push the assembled runtime image to GHCR.
 
-An approved write is also checked against the current account policy inside the atomic execution claim transaction. Policy changes do not cancel a write that has already been claimed. SSE acknowledgements are recorded as accepted rather than confirmed business success.
+An approved write is also checked against the current account policy inside the atomic execution claim transaction. Policy changes do not cancel a write that has already been claimed. HTTP acknowledgements are recorded as accepted rather than confirmed business success.
