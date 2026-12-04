@@ -8,3 +8,7 @@
 !internal/**
 !.gitignore
 
+
+frontend/node_modules
+internal/mcpserver/portal/web/app.js
+internal/mcpserver/portal/web/app.css

@@ -17,7 +17,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-//go:embed portal/*.html portal/*.css
+//go:embed portal/*.html portal/*.css portal/web/*
 var portalFS embed.FS
 
 var portalTemplates = template.Must(template.ParseFS(portalFS, "portal/*.html"))
@@ -63,6 +63,7 @@ func (s *Server) RegisterPortal(mux *http.ServeMux, oauthServer *oauth.Server) {
 	mux.HandleFunc("GET /{$}", p.public)
 	mux.HandleFunc("GET /docs", p.public)
 	mux.HandleFunc("GET /portal.css", p.css)
+	mux.HandleFunc("GET /portal-assets/{asset}", p.reactAsset)
 	mux.HandleFunc("GET /admin", p.admin)
 	mux.HandleFunc("GET /admin/audit", p.audit)
 	mux.HandleFunc("POST /admin/login", p.login)
@@ -101,7 +102,35 @@ func (p *portal) public(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/docs" {
 		page = "docs"
 	}
+	if _, err := portalFS.ReadFile("portal/web/app.js"); err == nil {
+		p.headers(w, false)
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = portalTemplates.ExecuteTemplate(w, "react", portalView{Page: page, Base: p.app.BaseURL})
+		return
+	}
 	p.render(w, 200, portalView{Page: page})
+}
+
+func (p *portal) reactAsset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("asset")
+	switch name {
+	case "app.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	case "app.css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	b, err := portalFS.ReadFile("portal/web/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(b)
 }
 
 func (p *portal) css(w http.ResponseWriter, r *http.Request) {
