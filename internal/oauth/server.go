@@ -13,8 +13,6 @@ import (
 	bolt "go.etcd.io/bbolt"
 	"html/template"
 	"net/http"
-	"net"
-	"strconv"
 	"net/url"
 	"strings"
 	"sync"
@@ -47,6 +45,7 @@ type client struct {
 	AuthMethod   string    `json:"token_endpoint_auth_method"`
 	SecretHash   string    `json:"secret_hash,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
+	Permissions  []string  `json:"permissions,omitempty"`
 	Revoked      bool      `json:"revoked,omitempty"`
 	RevokedAt    time.Time `json:"revoked_at,omitempty"`
 }
@@ -75,7 +74,6 @@ type tokenRecord struct {
 	UserID    string    `json:"user_id"`
 	Scopes    []string  `json:"scopes"`
 	ExpiresAt time.Time `json:"expires_at"`
-	AccountID string `json:"account_id,omitempty"`
 }
 
 func New(db *store.Store, issuer, ownerPassword string) *Server {
@@ -94,36 +92,24 @@ func (s *Server) Register(mux *http.ServeMux) {
 }
 
 func (s *Server) VerifyBearerToken(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
-	key := []byte(hashToken(token))
-	recordBytes, err := s.db.Get("access_tokens", key)
-	if errors.Is(err, store.ErrNotFound) {
-		raw, apiErr := s.db.Get("api_tokens", key)
-		if apiErr != nil {
-			return nil, fmt.Errorf("%w: bearer token not found", auth.ErrInvalidToken)
-		}
-		var api apiTokenRecord
-		if json.Unmarshal(raw, &api) != nil || time.Now().After(api.ExpiresAt) {
-			return nil, fmt.Errorf("%w: bearer token expired", auth.ErrInvalidToken)
-		}
-		return &auth.TokenInfo{
-			UserID: "owner", Scopes: []string{scopeMCP}, Expiration: api.ExpiresAt,
-		}, nil
-	}
+	recordBytes, err := s.db.Get("access_tokens", []byte(hashToken(token)))
 	if err != nil {
-		return nil, fmt.Errorf("%w: token storage unavailable", auth.ErrInvalidToken)
+		return nil, fmt.Errorf("%w: access token not found", auth.ErrInvalidToken)
 	}
 	var record tokenRecord
 	if err := json.Unmarshal(recordBytes, &record); err != nil || time.Now().After(record.ExpiresAt) {
-		_ = s.db.Delete("access_tokens", key)
+		_ = s.db.Delete("access_tokens", []byte(hashToken(token)))
 		return nil, fmt.Errorf("%w: access token expired", auth.ErrInvalidToken)
 	}
 	var registered client
 	if err := getJSON(s.db, "oauth_clients", record.ClientID, &registered); err != nil || registered.Revoked {
-		_ = s.db.Delete("access_tokens", key)
+		_ = s.db.Delete("access_tokens", []byte(hashToken(token)))
 		return nil, fmt.Errorf("%w: client authorization revoked", auth.ErrInvalidToken)
 	}
 	return &auth.TokenInfo{
-		UserID: record.UserID, Scopes: record.Scopes, Expiration: record.ExpiresAt,
+		UserID:     record.UserID,
+		Scopes:     record.Scopes,
+		Expiration: record.ExpiresAt,
 	}, nil
 }
 
@@ -183,7 +169,7 @@ func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, redirectURI := range input.RedirectURIs {
 		if !validRedirectURI(redirectURI) {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_redirect_uri", "redirect URI must use HTTPS or a loopback HTTP callback")
+			writeOAuthError(w, http.StatusBadRequest, "invalid_redirect_uri", "redirect URI must be an approved Google OAuth callback")
 			return
 		}
 	}
@@ -202,7 +188,7 @@ func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.Join(strings.Fields(strings.TrimSpace(input.ClientName)), " ")
 	if name == "" {
-		name = "MCP client"
+		name = "Gemini Connected App"
 	}
 	if runes := []rune(name); len(runes) > 80 {
 		name = string(runes[:80])
@@ -224,6 +210,7 @@ func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 	record := client{
 		ID: id, Name: name, RedirectURIs: input.RedirectURIs,
 		AuthMethod: method, CreatedAt: time.Now().UTC(),
+		Permissions: []string{"read"},
 	}
 	response := map[string]any{
 		"client_id":                  id,
@@ -310,7 +297,7 @@ func (s *Server) authorizePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	_ = authorizeTemplate.Execute(w, map[string]string{
 		"RequestID": requestID, "CSRF": csrf, "ClientName": registered.Name,
-		"Scope": scope, "Issuer": s.issuer, "RedirectURI": redirectURI,
+		"Scope": scope, "Issuer": s.issuer,
 	})
 }
 
@@ -339,7 +326,7 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return b.Delete([]byte(requestID))
 	})
 	if err != nil {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "authorization request expired; restart the connection from your MCP client")
+		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "authorization request expired; restart linking from Gemini")
 		return
 	}
 	if r.FormValue("decision") != "approve" {
@@ -362,7 +349,7 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = authorizeErrorTemplate.Execute(w, "Incorrect owner password. Return to your MCP client and retry authorization.")
+		_ = authorizeErrorTemplate.Execute(w, "Incorrect owner password. Return to Gemini and retry authorization.")
 		return
 	}
 	s.failures = 0
@@ -472,55 +459,40 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, registered
 
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request, registered client) {
 	old := r.FormValue("refresh_token")
-	oldKey := []byte(hashToken(old))
+	key := hashToken(old)
+	var record tokenRecord
 	access, err := randomToken(32)
 	if err != nil {
 		http.Error(w, "unable to issue token", 500)
 		return
 	}
-	refresh, err := randomToken(48)
-	if err != nil {
-		http.Error(w, "unable to issue token", 500)
-		return
-	}
 	now := time.Now().UTC()
-	var record tokenRecord
 	err = s.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte("refresh_tokens"))
-		raw := b.Get(oldKey)
-		if old == "" || raw == nil || json.Unmarshal(raw, &record) != nil ||
-			record.ClientID != registered.ID || !now.Before(record.ExpiresAt) {
+		if old == "" || json.Unmarshal(b.Get([]byte(key)), &record) != nil || record.ClientID != registered.ID || now.After(record.ExpiresAt) {
 			return errors.New("invalid refresh")
 		}
-		if err := b.Delete(oldKey); err != nil {
-			return err
-		}
-		refreshRecord := record
-		refreshRecord.ExpiresAt = now.Add(refreshLifetime)
-		refreshRaw, err := json.Marshal(refreshRecord)
+		record.ExpiresAt = now.Add(refreshLifetime)
+		raw, err := json.Marshal(record)
 		if err != nil {
 			return err
 		}
-		if err := b.Put([]byte(hashToken(refresh)), refreshRaw); err != nil {
+		if err = b.Put([]byte(key), raw); err != nil {
 			return err
 		}
-		accessRecord := record
-		accessRecord.ExpiresAt = now.Add(tokenLifetime)
-		accessRaw, err := json.Marshal(accessRecord)
+		record.ExpiresAt = now.Add(tokenLifetime)
+		raw, err = json.Marshal(record)
 		if err != nil {
 			return err
 		}
-		return tx.Bucket([]byte("access_tokens")).Put([]byte(hashToken(access)), accessRaw)
+		return tx.Bucket([]byte("access_tokens")).Put([]byte(hashToken(access)), raw)
 	})
 	if err != nil {
-		writeOAuthError(w, 400, "invalid_grant", "invalid or already-used refresh token")
+		writeOAuthError(w, 400, "invalid_grant", "invalid refresh token")
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"access_token": access, "token_type": "Bearer",
-		"expires_in": int(tokenLifetime.Seconds()),
-		"refresh_token": refresh, "scope": strings.Join(record.Scopes, " "),
-	})
+	writeJSON(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": int(tokenLifetime.Seconds()), "refresh_token": old, "scope": strings.Join(record.Scopes, " ")})
+
 }
 
 func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope string) {
@@ -536,7 +508,7 @@ func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope string) {
 	}
 	now := time.Now().UTC()
 	accessRecord := tokenRecord{
-		ClientID: clientID, UserID: "owner", AccountID: DefaultAccountID, Scopes: strings.Fields(scope),
+		ClientID: clientID, UserID: "owner", Scopes: strings.Fields(scope),
 		ExpiresAt: now.Add(tokenLifetime),
 	}
 	refreshRecord := tokenRecord{
@@ -603,28 +575,14 @@ func (s *Server) redirectError(w http.ResponseWriter, request authRequest, code 
 
 func validRedirectURI(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.Fragment != "" || u.Opaque != "" || u.Hostname() == "" {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.Port() != "" {
 		return false
 	}
-	switch u.Scheme {
-	case "https":
-		return true
-	case "http":
-		host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-		ip := net.ParseIP(host)
-		if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return false
-		}
-		if port := u.Port(); port != "" {
-			n, err := strconv.Atoi(port)
-			if err != nil || n < 1 || n > 65535 {
-				return false
-			}
-		}
-		return true
-	default:
-		return false
+	switch u.Host {
+	case "oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com":
+		return (strings.HasPrefix(u.Path, "/r/") || strings.HasPrefix(u.Path, "/a/")) && len(u.Path) > 3
 	}
+	return false
 }
 
 func verifyPKCE(verifier, challenge string) bool {
@@ -689,24 +647,25 @@ func writeOAuthError(w http.ResponseWriter, status int, code, description string
 }
 
 var authorizeTemplate = template.Must(template.New("authorize").Parse(`<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Authorize MCP connection</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Authorize Douyin MCP</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#10141c;color:#edf2f7;font:16px system-ui,sans-serif}
-main{width:min(460px,calc(100% - 32px));padding:28px;border:1px solid #303b4c;border-radius:18px;background:#18212d}
-h1{font-size:22px;margin:0 0 10px}p{color:#aab7c8;line-height:1.55}.scope{padding:12px;background:#111923;border-radius:10px;margin:18px 0;overflow-wrap:anywhere}
+main{width:min(440px,calc(100% - 32px));padding:28px;border:1px solid #303b4c;border-radius:18px;background:#18212d}
+h1{font-size:22px;margin:0 0 10px}p{color:#aab7c8;line-height:1.55}.scope{padding:12px;background:#111923;border-radius:10px;margin:18px 0}
 label{display:block;font-size:14px;margin:14px 0 6px}input{width:100%;padding:12px;border:1px solid #44536a;border-radius:9px;background:#0e151e;color:#fff}
 button{width:100%;padding:12px;border:0;border-radius:9px;margin-top:12px;font-weight:650;cursor:pointer}.allow{background:#65d49a;color:#0b2417}.deny{background:#344153;color:#fff}
 small{color:#8190a4}
 </style></head><body><main>
-<h1>连接 Douyin MCP</h1>
-<p><strong>{{.ClientName}}</strong> 正在请求连接当前抖音账号。</p>
-<div class="scope"><strong>连接回调</strong><p>{{.RedirectURI}}</p><strong>协议范围</strong><p>{{.Scope}}</p><p>连接成功后，该账号的统一权限策略将应用于所有已连接的 AI 客户端；权限不会单独授予某个客户端。</p></div>
+<h1>Connect Douyin MCP to Gemini</h1>
+<p><strong>{{.ClientName}}</strong> is requesting access to your Douyin account through this private MCP server.</p>
+<div class="scope"><strong>Permission requested</strong><p>{{.Scope}} — read account content and perform the actions you explicitly confirm.</p></div>
 <form method="post" action="/oauth/authorize" autocomplete="off">
 <input type="hidden" name="request_id" value="{{.RequestID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label for="password">服务器管理密码</label><input id="password" type="password" name="password" required autocomplete="current-password">
-<button class="allow" type="submit" name="decision" value="approve">授权此连接</button>
-<button class="deny" type="submit" name="decision" value="deny" formnovalidate>取消</button>
-</form><p><small>仅在你主动发起连接时授权。撤销连接不会影响其他客户端或账号权限。</small></p>
+<label for="password">Server owner password</label><input id="password" type="password" name="password" required autocomplete="current-password">
+<button class="allow" type="submit" name="decision" value="approve">Authorize Gemini</button>
+<button class="deny" type="submit" name="decision" value="deny" formnovalidate>Cancel</button>
+</form><p><small>Only approve if you initiated this connection. You can revoke the app from Gemini Connected Apps.</small></p>
 </main></body></html>`))
+
 var authorizeErrorTemplate = template.Must(template.New("error").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorization failed</title><body style="font:16px system-ui;background:#10141c;color:#eee;padding:40px"><h2>Authorization not completed</h2><p>{{.}}</p></body></html>`))

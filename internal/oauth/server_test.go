@@ -130,48 +130,20 @@ func TestOAuthAuthorizationCodePKCEFlow(t *testing.T) {
 	if err != nil || info.UserID != "owner" {
 		t.Fatalf("access token verification failed: %v", err)
 	}
-
-	refreshForm := url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {refreshToken}}
-	refreshReq := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(refreshForm.Encode()))
-	refreshReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	refreshRec := httptest.NewRecorder()
-	mux.ServeHTTP(refreshRec, refreshReq)
-	if refreshRec.Code != http.StatusOK { t.Fatalf("refresh exchange: %d %s", refreshRec.Code, refreshRec.Body.String()) }
-	var rotated map[string]any
-	if err := json.Unmarshal(refreshRec.Body.Bytes(), &rotated); err != nil { t.Fatal(err) }
-	newRefresh, _ := rotated["refresh_token"].(string)
-	newAccess, _ := rotated["access_token"].(string)
-	if newRefresh == "" || newRefresh == refreshToken || newAccess == "" { t.Fatal("refresh token was not rotated") }
-	replayReq := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(refreshForm.Encode()))
-	replayReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	replayRec := httptest.NewRecorder()
-	mux.ServeHTTP(replayRec, replayReq)
-	if replayRec.Code != http.StatusBadRequest { t.Fatalf("old refresh token replay was accepted: %d", replayRec.Code) }
-	if _, err := server.VerifyBearerToken(context.Background(), newAccess, httptest.NewRequest(http.MethodPost, "/mcp", nil)); err != nil {
-		t.Fatalf("rotated access token rejected: %v", err)
-	}
 }
 
 func TestRedirectURIAndPKCEValidation(t *testing.T) {
-	for _, callback := range []string{
-		"https://oauth-redirect.googleusercontent.com/r/test-client",
-		"https://chatgpt.com/oauth/callback",
-		"https://claude.ai/api/mcp/auth_callback",
-		"https://qwenwork.aliyun.com/oauth/callback",
-		"http://127.0.0.1:8765/callback",
-		"http://[::1]:54321/callback",
-	} {
-		if !validRedirectURI(callback) { t.Fatalf("valid MCP client redirect rejected: %s", callback) }
+	if !validRedirectURI("https://oauth-redirect.googleusercontent.com/r/test-client") {
+		t.Fatal("Gemini OAuth redirect should be accepted")
 	}
-	for _, callback := range []string{
-		"http://example.com/callback",
-		"https://oauth.example.com/callback#fragment",
-		"https://user:pass@example.com/callback",
-		"javascript:alert(1)",
-		"http://192.0.2.10:8765/callback",
-		"https://example.com:invalid/callback",
-	} {
-		if validRedirectURI(callback) { t.Fatalf("unsafe redirect URI accepted: %s", callback) }
+	if validRedirectURI("http://127.0.0.1:8765/callback") {
+		t.Fatal("non-Gemini loopback redirect should be rejected")
+	}
+	if validRedirectURI("https://oauth.example.com/callback") {
+		t.Fatal("unregistered non-Gemini HTTPS redirect should be rejected")
+	}
+	if validRedirectURI("https://oauth-redirect.googleusercontent.com/r/test-client#fragment") {
+		t.Fatal("redirect with fragment should be rejected")
 	}
 	verifier := strings.Repeat("z", 43)
 	sum := sha256.Sum256([]byte(verifier))
