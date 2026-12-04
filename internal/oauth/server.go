@@ -130,7 +130,7 @@ func (s *Server) VerifyBearerToken(ctx context.Context, token string, _ *http.Re
 func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 	s.publicJSON(w)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"issuer":                                         s.issuer,
+		"issuer": s.issuer,
 		"authorization_response_iss_parameter_supported": true,
 		"authorization_endpoint":                         s.issuer + "/oauth/authorize",
 		"token_endpoint":                                 s.issuer + "/oauth/token",
