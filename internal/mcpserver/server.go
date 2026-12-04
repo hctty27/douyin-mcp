@@ -768,7 +768,7 @@ func (s *Server) confirmWrite(ctx context.Context, a ConfirmWriteArgs) (*mcp.Cal
 	if code == "" {
 		return nil, nil, errors.New("confirmation code required")
 	}
-	pending, err := claimPending(s.DB, code)
+	pending, err := claimPendingForUser(s.DB, code, s.UserID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -846,6 +846,13 @@ func (s *Server) confirmWrite(ctx context.Context, a ConfirmWriteArgs) (*mcp.Cal
 }
 
 func claimPending(db *store.Store, code string) (pendingWrite, error) {
+	return claimPendingForUser(db, code, "owner")
+}
+
+func claimPendingForUser(db *store.Store, code, userID string) (pendingWrite, error) {
+	if userID == "" {
+		userID = "owner"
+	}
 	var pending pendingWrite
 	err := db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte("pending_writes"))
@@ -858,6 +865,13 @@ func claimPending(db *store.Store, code string) (pendingWrite, error) {
 		}
 		if err := json.Unmarshal(raw, &pending); err != nil {
 			return err
+		}
+		owner := pending.UserID
+		if owner == "" {
+			owner = "owner"
+		}
+		if owner != userID || (userID != "owner" && pending.Operation == "self.update") {
+			return errors.New("operation does not belong to this account or is administrator-only")
 		}
 		if time.Now().After(pending.ExpiresAt) {
 			_ = b.Delete([]byte(code))
@@ -873,7 +887,11 @@ func claimPending(db *store.Store, code string) (pendingWrite, error) {
 		if policies == nil {
 			return errors.New("account policy storage unavailable")
 		}
-		rawPolicy := policies.Get([]byte(oauth.DefaultAccountID))
+		accountID := userID
+		if userID == "owner" {
+			accountID = oauth.DefaultAccountID
+		}
+		rawPolicy := policies.Get([]byte(accountID))
 		if rawPolicy == nil || json.Unmarshal(rawPolicy, &policy) != nil ||
 			!accountAllows(policy, operationPermission(pending.Operation)) {
 			return errors.New("account permission denied; operation has not been claimed")

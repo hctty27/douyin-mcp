@@ -23,7 +23,6 @@ type approvalView struct {
 
 var approvalPage = template.Must(template.New("approve").Parse(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>抖音操作确认</title><body style="max-width:600px;margin:40px auto;padding:20px;font:16px system-ui;line-height:1.6"><h1>抖音操作确认</h1><p>操作类型：<strong>{{.Operation}}</strong></p><p>请仔细核对以下操作。不要把密码告诉 AI。</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px">{{.Summary}}</pre><form method="post">{{if eq .Operation "avatar.agreement.confirm"}}<p><a href="{{index .Arguments "agreement_url"}}" target="_blank" rel="noopener noreferrer">阅读抖音官方法律协议</a></p><p><label><input type="checkbox" name="agreement_read" value="yes"> 我本人已阅读并明确同意该协议</label></p>{{end}}{{if .UserMode}}<p>当前账号：<strong>{{.UserEmail}}</strong></p><input type="hidden" name="csrf" value="{{.CSRF}}">{{else}}<label>管理密码 <input name="password" type="password" autocomplete="current-password" required></label>{{end}}<p><button name="decision" value="approve">确认此操作</button> <button name="decision" value="deny">拒绝此操作</button></p></form></body></html>`))
 
-
 func (s *Server) ApprovalHandler() http.Handler {
 	var mu sync.Mutex
 	var failures int
