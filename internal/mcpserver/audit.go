@@ -56,7 +56,7 @@ func requiredToolPermission(name string) string {
 		return "read"
 	default:
 		// Fail closed for tools added in a future release until their group
-		// is explicitly classified here. Legacy clients retain their old access.
+		// is explicitly classified here. Unknown tools are denied for all connections.
 		return "unknown"
 	}
 }

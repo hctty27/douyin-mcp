@@ -151,7 +151,7 @@ func serve() error {
 	// Streamable HTTP. New clients should prefer /mcp.
 	sseHandler := mcp.NewSSEHandler(func(*http.Request) *mcp.Server {
 		return douyinMCP
-	}, &mcp.SSEOptions{MaxRequestBodyBytes: 1 << 20})
+	}, nil)
 	protectedSSE := auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
 		Scopes: []string{"mcp"}, ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
 	})(sseHandler)

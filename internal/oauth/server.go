@@ -540,8 +540,8 @@ func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope string) {
 		ExpiresAt: now.Add(tokenLifetime),
 	}
 	refreshRecord := tokenRecord{
-		ClientID: clientID, UserID: "owner", Scopes: strings.Fields(scope),
-		ExpiresAt: now.Add(refreshLifetime),
+		ClientID: clientID, UserID: "owner", AccountID: DefaultAccountID,
+		Scopes: strings.Fields(scope), ExpiresAt: now.Add(refreshLifetime),
 	}
 	if err := putJSON(s.db, "access_tokens", hashToken(access), accessRecord); err != nil {
 		http.Error(w, "unable to persist token", http.StatusInternalServerError)
