@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/modelcontextprotocol/go-sdk v1.7.0
+	golang.org/x/crypto v0.41.0
 	go.etcd.io/bbolt v1.4.3
 )
 

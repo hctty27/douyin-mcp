@@ -27,6 +27,10 @@ var buckets = [][]byte{
 	[]byte("audit_events"),
 	[]byte("account_policies"),
 	[]byte("api_tokens"),
+	[]byte("users"),
+	[]byte("user_emails"),
+	[]byte("user_sessions"),
+	[]byte("client_authorizations"),
 }
 
 func Open(path string) (*Store, error) {
