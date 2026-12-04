@@ -1,0 +1,67 @@
+name: Release container
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-stable-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release tag and main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]]
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+      - name: Verify source and deployment scripts
+        run: |
+          test -z "$(gofmt -l ./cmd ./internal)"
+          go test ./...
+          go vet ./...
+          bash -n deploy/deploy-image.sh deploy/smoke-image.sh
+          bash deploy/test-deploy-image.sh
+      - name: Build and smoke-test Linux AMD64 image
+        run: |
+          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$GITHUB_REF_NAME" -t douyin-mcp:release .
+          bash deploy/smoke-image.sh douyin-mcp:release
+      - name: Publish verified image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          # Publish the exact image that passed the smoke test.
+          for tag in "$GITHUB_REF_NAME" "sha-$GITHUB_SHA" latest; do
+            docker tag douyin-mcp:release "$image:$tag"
+            docker push "$image:$tag"
+          done
+          docker image inspect "$image:$GITHUB_REF_NAME" --format '{{range .RepoDigests}}{{println .}}{{end}}' | tee /tmp/release-digests
+          {
+            echo '## Published image'
+            echo "$image:$GITHUB_REF_NAME"
+            echo "$image:sha-$GITHUB_SHA"
+            cat /tmp/release-digests
+          } >> "$GITHUB_STEP_SUMMARY"

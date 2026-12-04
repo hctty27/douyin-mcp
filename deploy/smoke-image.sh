@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+image="${1:?Usage: smoke-image.sh IMAGE}"
+name="douyin-mcp-smoke-$$"
+tmp=$(mktemp -d)
+cleanup() {
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+# Synthetic fixture only; never mount production secrets, data, or networks.
+printf '%s\n' 'ci-only-not-a-production-password' > "$tmp/owner_password"
+chmod 0444 "$tmp/owner_password"
+docker run --rm --network none --entrypoint /usr/local/bin/douyin-open-cli "$image" --version | grep -E '^douyin-open-cli version [0-9]+\.[0-9]+\.[0-9]+$'
+docker run -d --name "$name" --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --user 10001:10001 \
+  --tmpfs /data:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700 \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
+  --mount "type=bind,source=$tmp/owner_password,target=/run/secrets/owner_password,readonly" \
+  "$image"
+for i in $(seq 1 20); do
+  if docker exec "$name" /usr/local/bin/douyin-mcp healthcheck; then
+    echo "Isolated image health check passed"
+    exit 0
+  fi
+  sleep 1
+done
+docker logs "$name"
+exit 1

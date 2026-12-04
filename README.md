@@ -72,3 +72,23 @@ The account-scoped implementation intentionally does not inherit old per-OAuth-c
 The Docker build runs gofmt, go test ./... and a static Linux AMD64 build. The official Douyin Open CLI is pinned to 1.0.7 and its SHA-256 is verified during image build.
 
 OAuth authorization responses include RFC 9207 issuer identification. Confirmation tools check the stored operation's permission group again before execution; disabling avatar or maintenance cannot be bypassed by the generic confirmation tool.
+
+## GitHub-first releases (GHCR)
+
+Development branches and pull requests run Go CI, Docker builds, an isolated image health check and mocked deployment/rollback tests. They never publish images or deploy servers.
+
+After review, merge to main and confirm CI. A trusted maintainer can create a stable version tag on the current main commit (for example v0.1.0). The release workflow repeats the tests, builds Linux AMD64, starts the image with synthetic credentials and no network, and publishes only the tested image to ghcr.io/hctty27/douyin-mcp with the version, full commit SHA and latest tags. Keep the GHCR package private until redistribution rights for the bundled official CLI have been checked; package visibility is managed separately from repository visibility. No SSH secrets or production credentials belong in CI.
+
+On the Hong Kong host, retain the existing .env, owner password, data volume and machine-id mount. Before upgrading across schema changes, stop only this service and make a consistent backup of its data volume; restart the existing service if the upgrade is deferred. Pull the approved repository revision without replacing ignored local files, authenticate to GHCR if the package is private (read:packages credential), and run:
+
+    bash deploy/deploy-image.sh v0.1.0
+
+Prefer a verified digest instead of a mutable tag in production:
+
+    bash deploy/deploy-image.sh sha256:FULL_IMAGE_DIGEST
+
+The deployment script pulls before changing anything, verifies the official CLI version command offline, retains the exact previous image under douyin-mcp:rollback and uses the existing Compose configuration and local image alias. It recreates only app and checks container identity, internal health and public HTTPS health. If the check fails it restores the previous image and checks health again. A failed rollback is explicitly reported. For manual rollback:
+
+    bash deploy/deploy-image.sh --rollback
+
+Do not use docker compose up --build for routine releases. CLI upgrades must be prepared in GitHub (pin version and checksum, update vendor archive, test and tag) rather than run the legacy host-side deploy/update-cli.sh. A container rollback is not a database rollback; keep a verified data backup before migrations. It does not revert real Douyin operations. The scripts do not run any business calls. Set DOUYIN_MCP_VERIFY_URL to the correct HTTPS health endpoint for another deployment.

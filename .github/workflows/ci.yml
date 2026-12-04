@@ -31,3 +31,19 @@ jobs:
         run: go vet ./...
       - name: Build
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /tmp/douyin-mcp ./cmd/server
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check deployment scripts
+        run: |
+          bash -n deploy/deploy-image.sh deploy/smoke-image.sh deploy/test-deploy-image.sh
+          bash deploy/test-deploy-image.sh
+          docker compose config --quiet
+      - name: Build Linux AMD64 image
+        run: docker build --platform linux/amd64 -t douyin-mcp:ci .
+      - name: Isolated image smoke test
+        run: bash deploy/smoke-image.sh douyin-mcp:ci
