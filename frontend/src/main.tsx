@@ -6,6 +6,7 @@ import './index.css'
 import { Auth, Account } from './account'
 import { Admin } from './admin'
 import { OAuthConsent, Approval } from './consent'
+import { DouyinLogin, Upload } from './transfer'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Missing root')
@@ -52,4 +53,4 @@ function Docs() {
     <section className="mt-10 space-y-4"><h2 className="text-xl font-bold">权限与令牌安全</h2><p className="leading-7 text-muted">账号策略默认只读，写入能力需显式开启，业务写入仍须逐项审批。令牌只在创建时显示一次，请勿公开；泄露时及时撤销。</p><ButtonLink href="/account">打开控制台 <ChevronRight size={17}/></ButtonLink></section>
   </main>
 }
-createRoot(root).render(<><Header/>{page === 'admin' || page === 'admin-login' || page === 'audit' ? <Admin view={view}/> : page === 'oauth-consent' ? <OAuthConsent view={view}/> : page === 'approval' ? <Approval view={view}/> : page === 'account' ? <Account view={view}/> : page === 'login' || page === 'register' ? <Auth view={view}/> : docs ? <Docs/> : <Home/>}<footer className="border-t border-border"><div className="mx-auto max-w-6xl px-5 py-6 text-xs text-muted">Douyin MCP · 自托管远程连接服务</div></footer></>)
+createRoot(root).render(<><Header/>{page === 'admin' || page === 'admin-login' || page === 'audit' ? <Admin view={view}/> : page === 'oauth-consent' ? <OAuthConsent view={view}/> : page === 'approval' ? <Approval view={view}/> : page === 'douyin-login' ? <DouyinLogin view={view}/> : page === 'upload' ? <Upload view={view}/> : page === 'account' ? <Account view={view}/> : page === 'login' || page === 'register' ? <Auth view={view}/> : docs ? <Docs/> : <Home/>}<footer className="border-t border-border"><div className="mx-auto max-w-6xl px-5 py-6 text-xs text-muted">Douyin MCP · 自托管远程连接服务</div></footer></>)

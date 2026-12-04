@@ -243,7 +243,7 @@ func TestPrivateWebLogin(t *testing.T) {
 		t.Fatal("second browser saw QR")
 	}
 	qr := request("GET", path, "", "", cookie)
-	if qr.Code != 200 || !strings.Contains(qr.Body.String(), "data:image/png;base64,") || !strings.Contains(qr.Body.String(), "已扫码，开始检测") || strings.Contains(qr.Body.String(), "ZgotmplZ") {
+	if qr.Code != 200 || !strings.Contains(qr.Body.String(), "data:image/png;base64,") || (!strings.Contains(qr.Body.String(), "已扫码，开始检测") && !strings.Contains(qr.Body.String(), `data-page="douyin-login"`)) || strings.Contains(qr.Body.String(), "ZgotmplZ") {
 		t.Fatal("QR page rendering failed")
 	}
 	if request("POST", path+"/poll", "", app.BaseURL, cookie).Code != 429 {
