@@ -131,6 +131,7 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 	s.publicJSON(w)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"issuer":                                s.issuer,
+		"authorization_response_iss_parameter_supported": true,
 		"authorization_endpoint":                s.issuer + "/oauth/authorize",
 		"token_endpoint":                        s.issuer + "/oauth/token",
 		"registration_endpoint":                 s.issuer + "/oauth/register",
@@ -385,6 +386,7 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	params := redirect.Query()
 	params.Set("code", code)
 	params.Set("state", request.State)
+	params.Set("iss", s.issuer)
 	redirect.RawQuery = params.Encode()
 	http.Redirect(w, r, redirect.String(), http.StatusFound)
 }
@@ -596,6 +598,7 @@ func (s *Server) redirectError(w http.ResponseWriter, request authRequest, code 
 	params := redirect.Query()
 	params.Set("error", code)
 	params.Set("state", request.State)
+	params.Set("iss", s.issuer)
 	redirect.RawQuery = params.Encode()
 	w.Header().Set("Location", redirect.String())
 	w.WriteHeader(http.StatusFound)

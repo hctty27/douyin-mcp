@@ -139,11 +139,9 @@ func serve() error {
 		JSONResponse:        true,
 		MaxRequestBodyBytes: 1 << 20,
 	})
-	protectedMCP := auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
-		Scopes:              []string{"mcp"},
-		ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
-	})(mcpHandler)
-	auditedMCP := app.AuditHandler(oauthServer, protectedMCP)
+	auditedMCP := auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
+		Scopes: []string{"mcp"}, ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
+	})(app.AuditHandler(oauthServer, mcpHandler))
 	mux.Handle("/mcp", auditedMCP)
 	mux.Handle("/mcp/", auditedMCP)
 
@@ -152,10 +150,9 @@ func serve() error {
 	sseHandler := mcp.NewSSEHandler(func(*http.Request) *mcp.Server {
 		return douyinMCP
 	}, nil)
-	protectedSSE := auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
+	auditedSSE := auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
 		Scopes: []string{"mcp"}, ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
-	})(sseHandler)
-	auditedSSE := app.AuditHandler(oauthServer, protectedSSE)
+	})(app.AuditHandler(oauthServer, sseHandler))
 	mux.Handle("/sse", auditedSSE)
 	mux.Handle("/sse/", auditedSSE)
 
@@ -286,11 +283,11 @@ func limitPublicRequests(next http.Handler) http.Handler {
 			limit = 120
 		case "/oauth/revoke":
 			limit = 30
-		case "/mcp", "/mcp/":
+		case "/mcp", "/mcp/", "/sse", "/sse/":
 			limit = 180
 		case "/admin/login":
 			limit = 20
-		case "/admin/logout", "/admin/douyin-login", "/admin/clients/permissions", "/admin/clients/revoke":
+		case "/admin/logout", "/admin/douyin-login", "/admin/account/permissions", "/admin/tokens/create", "/admin/tokens/revoke", "/admin/clients/revoke":
 			limit = 60
 		default:
 			if strings.HasPrefix(key, "/login/") {

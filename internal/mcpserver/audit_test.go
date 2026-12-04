@@ -147,3 +147,52 @@ func TestAccountScopedToolPermissionsAndAuditRedaction(t *testing.T) {
 		t.Fatal("audit log missing account, denied tool, or static-token client identity")
 	}
 }
+
+func TestConfirmationUsesActualOperationPermission(t *testing.T) {
+	app, _ := newAvatarTest(t)
+	authServer, _, access := issueAuditTestToken(t, app)
+	called := 0
+	handler := app.AuditHandler(authServer, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called++
+		w.WriteHeader(http.StatusOK)
+	}))
+	for _, tc := range []struct {
+		operation string
+		permission string
+	}{
+		{"comment.create", "write"},
+		{"avatar.profile.update", "avatar"},
+		{"self.update", "maintenance"},
+	} {
+		code, err := confirmationCode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := savePending(app.DB, code, pendingWrite{Code: code, Operation: tc.operation, Status: "approved", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		call := func() int {
+			body := fmt.Sprintf("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"douyin_confirm_write\",\"arguments\":{\"confirmation_code\":%q}}}", code)
+			r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+			r.Header.Set("Authorization", "bearer "+access)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			return w.Code
+		}
+		if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read"}); err != nil {
+			t.Fatal(err)
+		}
+		if status := call(); status != http.StatusForbidden {
+			t.Fatalf("disabled %s operation passed: %d", tc.operation, status)
+		}
+		if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read", tc.permission}); err != nil {
+			t.Fatal(err)
+		}
+		if status := call(); status != http.StatusOK {
+			t.Fatalf("enabled %s operation rejected: %d", tc.operation, status)
+		}
+	}
+	if called != 3 {
+		t.Fatalf("unexpected dispatch count: %d", called)
+	}
+}

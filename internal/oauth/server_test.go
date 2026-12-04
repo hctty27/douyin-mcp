@@ -99,8 +99,8 @@ func TestOAuthAuthorizationCodePKCEFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := location.Query().Get("code")
-	if code == "" || location.Query().Get("state") != "state-123" {
-		t.Fatal("authorization redirect missing code or state")
+	if code == "" || location.Query().Get("state") != "state-123" || location.Query().Get("iss") != "https://mcp.example.com" {
+		t.Fatal("authorization redirect missing code, state or issuer")
 	}
 
 	tokenForm := url.Values{
@@ -210,5 +210,26 @@ func TestExpiredStateCleanup(t *testing.T) {
 	}
 	if _, err = db.Get("oauth_codes", []byte("expired")); err == nil {
 		t.Fatal("expired code retained")
+	}
+}
+
+func TestIssuerIdentificationMetadataAndError(t *testing.T) {
+	db, err := store.Open(t.TempDir() + "/state.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := New(db, "https://mcp.example.com", "test-password")
+	w := httptest.NewRecorder()
+	s.metadata(w, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-authorization-server", nil))
+	var metadata map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &metadata); err != nil || metadata["authorization_response_iss_parameter_supported"] != true || metadata["issuer"] != s.issuer {
+		t.Fatalf("missing issuer identification metadata: %v", err)
+	}
+	w = httptest.NewRecorder()
+	s.redirectError(w, authRequest{RedirectURI: "https://client.example/callback", State: "test-state"}, "access_denied")
+	location, err := url.Parse(w.Header().Get("Location"))
+	if err != nil || location.Query().Get("iss") != s.issuer || location.Query().Get("state") != "test-state" || location.Query().Get("error") != "access_denied" {
+		t.Fatalf("invalid authorization error redirect: %v", err)
 	}
 }

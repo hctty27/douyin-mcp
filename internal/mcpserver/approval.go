@@ -100,7 +100,7 @@ func (s *Server) ApprovalHandler() http.Handler {
 			}
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			if decision == "approve" {
-				_, _ = w.Write([]byte("已确认。请返回 Gemini 继续执行。"))
+				_, _ = w.Write([]byte("已确认。请返回 AI 客户端 继续执行。"))
 			} else {
 				_, _ = w.Write([]byte("已拒绝。该操作不会执行。"))
 			}

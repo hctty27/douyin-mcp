@@ -31,12 +31,15 @@ var auditSequence atomic.Uint64
 
 func requiredToolPermission(name string) string {
 	switch {
-	case strings.Contains(name, "avatar"), strings.Contains(name, "high_code"),
+	case name == "douyin_avatar_biz_list", name == "douyin_avatar_profile_get",
+		name == "douyin_avatar_voice_config", name == "douyin_avatar_voice_query",
+		name == "douyin_high_code_avatar_get", name == "douyin_high_code_avatar_publish_status",
+		name == "douyin_prepare_avatar_write",
 		name == "douyin_create_audio_upload_link", name == "douyin_create_zip_upload_link":
 		return "avatar"
 	case name == "douyin_prepare_cli_update":
 		return "maintenance"
-	case name == "douyin_prepare_write", name == "douyin_confirm_write",
+	case name == "douyin_prepare_write",
 		name == "douyin_prepare_video_upload", name == "douyin_prepare_image_upload",
 		name == "douyin_create_video_upload_link", name == "douyin_create_image_upload_link":
 		return "write"
@@ -62,6 +65,9 @@ func requiredToolPermission(name string) string {
 }
 
 func accountAllows(policy oauth.AccountPolicy, permission string) bool {
+	if permission == "unknown" {
+		return false
+	}
 	for _, p := range policy.Permissions {
 		if p == permission {
 			return true
@@ -73,6 +79,7 @@ func accountAllows(policy oauth.AccountPolicy, permission string) bool {
 type auditCall struct {
 	ID   json.RawMessage
 	Tool string
+	Arguments json.RawMessage
 }
 
 func parseAuditCall(body []byte) []auditCall {
@@ -81,10 +88,11 @@ func parseAuditCall(body []byte) []auditCall {
 		ID     json.RawMessage `json:"id"`
 		Params struct {
 			Name string `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		} `json:"params"`
 	}
 	if json.Unmarshal(body, &request) == nil && request.Method == "tools/call" && request.Params.Name != "" {
-		return []auditCall{{ID: request.ID, Tool: limitAuditText(request.Params.Name, 128)}}
+		return []auditCall{{ID: request.ID, Tool: request.Params.Name, Arguments: request.Params.Arguments}}
 	}
 	var batch []json.RawMessage
 	if json.Unmarshal(body, &batch) != nil || len(batch) == 0 || len(batch) > 20 {
@@ -97,13 +105,41 @@ func parseAuditCall(body []byte) []auditCall {
 			ID     json.RawMessage `json:"id"`
 			Params struct {
 				Name string `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 			} `json:"params"`
 		}
 		if json.Unmarshal(raw, &item) == nil && item.Method == "tools/call" && item.Params.Name != "" {
-			calls = append(calls, auditCall{ID: item.ID, Tool: limitAuditText(item.Params.Name, 128)})
+			calls = append(calls, auditCall{ID: item.ID, Tool: item.Params.Name, Arguments: item.Params.Arguments})
 		}
 	}
 	return calls
+}
+
+// A confirmation is authorized by its stored operation, not the generic tool name.
+// The operation is immutable for the lifetime of the one-time confirmation code.
+func (s *Server) permissionForCall(call auditCall) string {
+	if call.Tool != "douyin_confirm_write" {
+		return requiredToolPermission(call.Tool)
+	}
+	var args ConfirmWriteArgs
+	if json.Unmarshal(call.Arguments, &args) != nil {
+		return "unknown"
+	}
+	code := strings.ToUpper(strings.TrimSpace(args.ConfirmationCode))
+	var pending pendingWrite
+	if len(code) != 39 || getJSON(s.DB, "pending_writes", code, &pending) != nil {
+		return "unknown"
+	}
+	switch pending.Operation {
+	case "self.update":
+		return "maintenance"
+	case "auth.logout", "comment.create", "comment.reply", "video.upload", "video.upload-image", "video.publish":
+		return "write"
+	case "avatar.create", "avatar.profile.update", "avatar.biz.activate", "avatar.biz.close", "avatar.biz.runtime.update", "avatar.voice.preview", "avatar.voice.create", "avatar.comment.create", "avatar.message.send", "high-code-avatar.code.upload", "high-code-avatar.publish.start", "avatar.agreement.confirm":
+		return "avatar"
+	default:
+		return "unknown"
+	}
 }
 
 type auditResponseWriter struct {
@@ -200,8 +236,13 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 			return
 		}
 		raw, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
-		if err != nil {
-			next.ServeHTTP(w, r)
+		if err != nil || len(raw) > 1<<20 {
+			http.Error(w, "Invalid or oversized MCP request", http.StatusBadRequest)
+			return
+		}
+		var batch []json.RawMessage
+		if json.Unmarshal(raw, &batch) == nil && len(batch) > 20 {
+			http.Error(w, "MCP batch exceeds limit", http.StatusBadRequest)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(raw))
@@ -210,22 +251,24 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 			next.ServeHTTP(w, r)
 			return
 		}
-		header := strings.TrimSpace(r.Header.Get("Authorization"))
+		parts := strings.Fields(r.Header.Get("Authorization"))
 		token := ""
-		if strings.HasPrefix(header, "Bearer ") {
-			token = strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+		if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+			token = parts[1]
 		}
 		info, err := authServer.ClientForAccessToken(token)
 		if err != nil {
-			next.ServeHTTP(w, r)
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, "Invalid or revoked MCP credential", http.StatusUnauthorized)
 			return
 		}
 		policy, policyErr := authServer.GetAccountPolicy(info.AccountID)
 		if policyErr != nil {
-			policy = oauth.AccountPolicy{AccountID: info.AccountID, Permissions: []string{"read"}}
+			http.Error(w, "Account policy unavailable", http.StatusServiceUnavailable)
+			return
 		}
 		for _, call := range calls {
-			permission := requiredToolPermission(call.Tool)
+			permission := s.permissionForCall(call)
 			if !accountAllows(policy, permission) {
 				s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: permission, Outcome: "denied", StatusCode: http.StatusForbidden})
 				w.Header().Set("Content-Type", "application/json")
@@ -251,7 +294,7 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 		}
 		outcome := responseOutcome(status, capture.body.Bytes())
 		for _, call := range calls {
-			s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: requiredToolPermission(call.Tool), Outcome: outcome, StatusCode: status, DurationMS: time.Since(started).Milliseconds()})
+			s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: s.permissionForCall(call), Outcome: outcome, StatusCode: status, DurationMS: time.Since(started).Milliseconds()})
 		}
 	})
 }

@@ -24,7 +24,7 @@ The server implements standard MCP transports and OAuth discovery. Actual compat
 
 - ChatGPT, Gemini, Claude, Cursor and Codex: use the remote MCP connection flow and OAuth where supported.
 - QwenWork: its official connector supports Streamable HTTP / SSE and custom Authorization headers. Create a Bearer Token in /admin and configure Authorization: Bearer YOUR_TOKEN.
-- Doubao Work: use the same Bearer Token method if the specific product version exposes remote MCP plus custom headers. Verify this in the target client; a client without remote MCP support cannot be made compatible by server-side changes alone.
+- Doubao Work: choose HTTP, set the /mcp URL and Authorization: Bearer YOUR_TOKEN. See https://cloud.baidu.com/doc/OCR/s/2mwn8vni7 for the documented custom connector workflow. WorkBuddy also supports the same header with Streamable HTTP or SSE. Actual Douyin MCP client tests are still required.
 
 ## Account permission groups
 
@@ -70,3 +70,5 @@ The account-scoped implementation intentionally does not inherit old per-OAuth-c
 ## Build verification
 
 The Docker build runs gofmt, go test ./... and a static Linux AMD64 build. The official Douyin Open CLI is pinned to 1.0.7 and its SHA-256 is verified during image build.
+
+OAuth authorization responses include RFC 9207 issuer identification. Confirmation tools check the stored operation's permission group again before execution; disabling avatar or maintenance cannot be bypassed by the generic confirmation tool.
