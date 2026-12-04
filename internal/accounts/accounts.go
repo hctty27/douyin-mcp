@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hctty27/douyin-mcp/internal/webui"
 	"html/template"
 	"net/http"
 	"net/mail"
@@ -362,6 +363,9 @@ func (m *Manager) sameOriginPost(w http.ResponseWriter, r *http.Request) bool {
 
 func (m *Manager) renderAuth(w http.ResponseWriter, status int, view authView) {
 	setPrivateHeaders(w)
+	if webui.Render(w, status, view.Page, "", view) {
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_ = authPage.Execute(w, view)

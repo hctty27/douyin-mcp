@@ -9,6 +9,9 @@
 !.gitignore
 
 
+!frontend/
+!frontend/**
 frontend/node_modules
-internal/mcpserver/portal/web/app.js
-internal/mcpserver/portal/web/app.css
+frontend/node_modules/**
+internal/webui/web/app.js
+internal/webui/web/app.css

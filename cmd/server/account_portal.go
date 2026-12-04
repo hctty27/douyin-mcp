@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/hctty27/douyin-mcp/internal/webui"
 	"html/template"
 	"net/http"
 	"strconv"
@@ -145,6 +146,9 @@ func (p *accountPortal) render(w http.ResponseWriter, r *http.Request, user acco
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if webui.Render(w, http.StatusOK, "account", p.baseURL, view) {
+		return
+	}
 	_ = accountPageTemplate.Execute(w, view)
 }
 

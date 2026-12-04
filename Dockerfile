@@ -17,7 +17,7 @@ RUN set -eux; \
     tar -xzf "/tmp/${archive}" -C /out douyin-open-cli skills/douyin-open-cli; \
     install -m 0755 /out/douyin-open-cli /out/douyin-open-cli.bin
 
-FROM node:24-bookworm-slim AS frontend
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS frontend
 WORKDIR /src/frontend
 COPY frontend/package*.json ./
 RUN npm ci
@@ -30,7 +30,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
-COPY --from=frontend /src/internal/mcpserver/portal/web/app.js /src/internal/mcpserver/portal/web/app.css ./internal/mcpserver/portal/web/
+COPY --from=frontend /src/internal/webui/web/app.js /src/internal/webui/web/app.css ./internal/webui/web/
 RUN --mount=type=cache,id=douyin-mcp-mod,target=/go/pkg/mod --mount=type=cache,id=douyin-mcp-build,target=/root/.cache/go-build go mod tidy \
     && gofmt -w ./cmd ./internal \
     && go test ./... \

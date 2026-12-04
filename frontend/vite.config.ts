@@ -6,7 +6,7 @@ export default defineConfig({
   base: '/portal-assets/',
   plugins: [react(), tailwind()],
   build: {
-    outDir: '../internal/mcpserver/portal/web',
+    outDir: '../internal/webui/web',
     emptyOutDir: false,
     rollupOptions: {output: {entryFileNames: 'app.js', assetFileNames: 'app.[ext]', chunkFileNames: '[name]-[hash].js'}},
   },
