@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -149,6 +150,24 @@ func (m *Manager) Authenticate(email, password string) (User, error) {
 	delete(m.attempts, email)
 	m.mu.Unlock()
 	return record.User, nil
+}
+
+func (m *Manager) ListUsers() ([]User, error) {
+	var out []User
+	err := m.db.View(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte("users")).ForEach(func(_, raw []byte) error {
+			var record userRecord
+			if err := json.Unmarshal(raw, &record); err != nil {
+				return err
+			}
+			if !record.Disabled {
+				out = append(out, record.User)
+			}
+			return nil
+		})
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, err
 }
 
 func (m *Manager) UserByID(id string) (User, error) {

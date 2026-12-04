@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"html/template"
 	"net/http"
 	"strconv"
@@ -21,7 +20,7 @@ type accountPortal struct {
 }
 
 type accountPortalView struct {
-	Email, CreatedAt, DouyinStatus, DouyinExpiry, CSRF string
+	Email, CreatedAt, DouyinStatus, DouyinExpiry, CSRF, BaseURL string
 	NewToken, NewTokenName                             string
 	CanWrite, CanAvatar, CanMaintenance                bool
 	Clients                                            []accountClientView
@@ -95,7 +94,7 @@ func (p *accountPortal) render(w http.ResponseWriter, r *http.Request, user acco
 		return
 	}
 	view := accountPortalView{
-		Email: user.Email, CreatedAt: user.CreatedAt.Local().Format("2006-01-02 15:04"),
+		Email: user.Email, CreatedAt: user.CreatedAt.Local().Format("2006-01-02 15:04"), BaseURL: p.baseURL,
 		DouyinStatus: "未登录", DouyinExpiry: "—", CSRF: p.accounts.CSRFToken(r),
 		NewToken: token, NewTokenName: tokenName,
 	}

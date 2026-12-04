@@ -184,11 +184,23 @@ func serve() error {
 		for {
 			select {
 			case <-ticker.C:
-				if err := db.CleanupExpired(time.Now().UTC()); err != nil {
-					slog.Warn("state cleanup failed", "error", err)
+				now := time.Now().UTC()
+				if err := db.CleanupExpired(now); err != nil {
+					slog.Warn("owner state cleanup failed", "error", err)
 				}
-				if err := uploads.Cleanup(time.Now().UTC()); err != nil {
-					slog.Warn("upload cleanup failed", "error", err)
+				if err := uploads.Cleanup(now); err != nil {
+					slog.Warn("owner upload cleanup failed", "error", err)
+				}
+				for _, tenant := range tenants.All() {
+					if tenant == app {
+						continue
+					}
+					if err := tenant.DB.CleanupExpired(now); err != nil {
+						slog.Warn("user state cleanup failed", "user_id", tenant.UserID, "error", err)
+					}
+					if err := tenant.Upload.Cleanup(now); err != nil {
+						slog.Warn("user upload cleanup failed", "user_id", tenant.UserID, "error", err)
+					}
 				}
 			case <-shutdownSignal():
 				return

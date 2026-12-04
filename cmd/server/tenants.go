@@ -94,7 +94,23 @@ func (r *tenantRegistry) All() []*mcpserver.Server {
 	return out
 }
 
+func (r *tenantRegistry) loadAllUsers() {
+	users, err := r.accounts.ListUsers()
+	if err != nil {
+		return
+	}
+	for _, user := range users {
+		_, _ = r.Get(user.ID)
+	}
+}
+
 func (r *tenantRegistry) FindPendingWrite(code string) *mcpserver.Server {
+	for _, app := range r.All() {
+		if app.HasPendingWrite(code) {
+			return app
+		}
+	}
+	r.loadAllUsers()
 	for _, app := range r.All() {
 		if app.HasPendingWrite(code) {
 			return app
@@ -113,6 +129,12 @@ func (r *tenantRegistry) FindLoginToken(token string) *mcpserver.Server {
 }
 
 func (r *tenantRegistry) FindUploadToken(token string) *mcpserver.Server {
+	for _, app := range r.All() {
+		if app.Upload != nil && app.Upload.HasToken(token) {
+			return app
+		}
+	}
+	r.loadAllUsers()
 	for _, app := range r.All() {
 		if app.Upload != nil && app.Upload.HasToken(token) {
 			return app
