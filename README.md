@@ -25,7 +25,7 @@ The email address is not verified. Users do not need mailbox access to register,
 The server implements standard MCP transports and OAuth discovery. Actual compatibility still depends on each product/version and its available connection features.
 
 - ChatGPT, Gemini, Claude, Cursor and Codex: use the remote MCP connection flow and OAuth where supported.
-- QwenWork: its official connector supports Streamable HTTP / SSE and custom Authorization headers. Create a Bearer Token in /admin and configure Authorization: Bearer YOUR_TOKEN.
+- QwenWork: its official connector supports Streamable HTTP / SSE and custom Authorization headers. Create a Bearer Token in /account (or /admin for the legacy owner) and configure Authorization: Bearer YOUR_TOKEN.
 - Doubao Work: choose HTTP, set the /mcp URL and Authorization: Bearer YOUR_TOKEN. See https://cloud.baidu.com/doc/OCR/s/2mwn8vni7 for the documented custom connector workflow. WorkBuddy also supports the same header with Streamable HTTP or SSE. Actual Douyin MCP client tests are still required.
 
 ## Account permission groups
@@ -71,7 +71,7 @@ Never commit .env, secrets/owner_password, database files, Douyin login credenti
 
 Health endpoints: GET /healthz and GET /readyz.
 
-## Existing phase-2 data migration
+## Existing data migration and multi-user upgrade
 
 Existing production data is not automatically moved into a new email account. Legacy owner OAuth credentials and the original owner CLI workspace remain under the existing state database and directories. New email users receive new per-user databases and CLI directories; their Douyin credentials are established by signing in from `/account`. New OAuth authorization requires an authenticated email user. Back up the existing `douyin-mcp-data` volume before deploying this schema change.
 
@@ -85,11 +85,11 @@ OAuth authorization responses include RFC 9207 issuer identification. Confirmati
 
 Development branches and pull requests run Go CI, Docker builds, an isolated image health check and mocked deployment/rollback tests. They never publish images or deploy servers.
 
-After review, merge to main and confirm CI. A trusted maintainer can create a stable version tag on the current main commit (for example v0.1.0). The release workflow builds the Linux AMD64 application-only wrapper, assembles a local test image using the official pinned CLI downloaded directly from Douyin, starts it with synthetic credentials and no network, and publishes only the verified wrapper to ghcr.io/hctty27/douyin-mcp with version, full commit SHA and latest tags. Package visibility is managed separately from repository visibility. No official CLI files are published in the wrapper. No SSH secrets or production credentials belong in CI.
+After review, merge to main and confirm CI. A trusted maintainer can create a stable version tag on the current main commit (for example v0.2.0). The release workflow builds the Linux AMD64 application-only wrapper, assembles a local test image using the official pinned CLI downloaded directly from Douyin, starts it with synthetic credentials and no network, and publishes only the verified wrapper to ghcr.io/hctty27/douyin-mcp with version, full commit SHA and latest tags. Package visibility is managed separately from repository visibility. No official CLI files are published in the wrapper. No SSH secrets or production credentials belong in CI.
 
 On the Hong Kong host, retain the existing .env, owner password, data volume and machine-id mount. Before upgrading across schema changes, stop only this service and make a consistent backup of its data volume; restart the existing service if the upgrade is deferred. Pull the approved repository revision without replacing ignored local files, authenticate to GHCR if the package is private (read:packages credential), and run:
 
-    bash deploy/deploy-image.sh v0.1.0
+    bash deploy/deploy-image.sh v0.2.0
 
 Prefer a verified digest instead of a mutable tag in production:
 
