@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hctty27/douyin-mcp/internal/webui"
 	"html/template"
 	"io"
 	"net/http"
@@ -168,10 +169,14 @@ func (m *Manager) showUploadPage(w http.ResponseWriter, r *http.Request, token s
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	_ = uploadTemplate.Execute(w, map[string]any{
+	view := map[string]any{
 		"Kind": label, "Accept": accept, "MaxBytes": max,
 		"MaxHuman": humanBytes(uint64(max)), "ChunkBytes": chunkMaxBytes,
-	})
+	}
+	if webui.Render(w, 200, "upload", "", view) {
+		return
+	}
+	_ = uploadTemplate.Execute(w, view)
 }
 
 func (m *Manager) initialize(w http.ResponseWriter, r *http.Request, token string) {

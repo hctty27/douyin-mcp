@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/hctty27/douyin-mcp/internal/webui"
 	"html/template"
 	"image/png"
 	"net/http"
@@ -320,6 +321,9 @@ type loginView struct {
 }
 
 func renderLogin(w http.ResponseWriter, code int, v loginView) {
+	if webui.Render(w, code, "douyin-login", "", map[string]any{"QR": v.QR, "Expires": v.Expires, "Error": v.Error, "CSRF": v.CSRF, "Success": v.Success, "UserMode": v.UserMode}) {
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_ = loginPage.Execute(w, v)

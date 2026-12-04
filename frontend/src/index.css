@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@theme {
+  --color-background: #101114;
+  --color-foreground: #f4f4f5;
+  --color-card: #18191e;
+  --color-border: #303139;
+  --color-muted: #a1a1aa;
+  --color-primary: #72e4c3;
+}
+:root {color-scheme: dark; font-family: Inter, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; background: #101114; color: #f4f4f5;}
+body {margin: 0; min-width: 320px;}
+a:focus-visible, button:focus-visible {outline: 2px solid #72e4c3; outline-offset: 4px;}

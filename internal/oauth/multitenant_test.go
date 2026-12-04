@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/hctty27/douyin-mcp/internal/testui"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -86,8 +87,23 @@ func TestOAuthGrantsAndTokensAreIsolatedPerEmailUser(t *testing.T) {
 			t.Fatalf("authorize page for %s: %d %s", user.Email, authRec.Code, authRec.Body.String())
 		}
 		requestID := regexp.MustCompile(`name="request_id" value="([^"]+)"`).FindStringSubmatch(authRec.Body.String())
+		if len(requestID) != 2 {
+			if value := testui.Field(authRec.Body.String(), "RequestID"); value != "" {
+				requestID = []string{"", value}
+			}
+		}
 		csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(authRec.Body.String())
+		if len(csrf) != 2 {
+			if value := testui.Field(authRec.Body.String(), "CSRF"); value != "" {
+				csrf = []string{"", value}
+			}
+		}
 		userCSRF := regexp.MustCompile(`name="user_csrf" value="([^"]+)"`).FindStringSubmatch(authRec.Body.String())
+		if len(userCSRF) != 2 {
+			if value := testui.Field(authRec.Body.String(), "UserCSRF"); value != "" {
+				userCSRF = []string{"", value}
+			}
+		}
 		if len(requestID) != 2 || len(csrf) != 2 || len(userCSRF) != 2 {
 			t.Fatalf("authorization page did not contain CSRF fields for %s", user.Email)
 		}

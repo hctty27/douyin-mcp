@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hctty27/douyin-mcp/internal/oauth"
+	"github.com/hctty27/douyin-mcp/internal/webui"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -63,6 +64,7 @@ func (s *Server) RegisterPortal(mux *http.ServeMux, oauthServer *oauth.Server) {
 	mux.HandleFunc("GET /{$}", p.public)
 	mux.HandleFunc("GET /docs", p.public)
 	mux.HandleFunc("GET /portal.css", p.css)
+	mux.HandleFunc("GET /portal-assets/{asset}", webui.Asset)
 	mux.HandleFunc("GET /admin", p.admin)
 	mux.HandleFunc("GET /admin/audit", p.audit)
 	mux.HandleFunc("POST /admin/login", p.login)
@@ -91,6 +93,13 @@ func (p *portal) render(w http.ResponseWriter, code int, v portalView) {
 	private := v.Page == "admin" || v.Page == "audit" || v.Page == "login"
 	p.headers(w, private)
 	v.Base = p.app.BaseURL
+	page := v.Page
+	if page == "login" {
+		page = "admin-login"
+	}
+	if private && webui.Render(w, code, page, v.Base, v) {
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_ = portalTemplates.ExecuteTemplate(w, "page", v)
@@ -100,6 +109,10 @@ func (p *portal) public(w http.ResponseWriter, r *http.Request) {
 	page := "home"
 	if r.URL.Path == "/docs" {
 		page = "docs"
+	}
+	p.headers(w, false)
+	if webui.Render(w, 200, page, p.app.BaseURL, nil) {
+		return
 	}
 	p.render(w, 200, portalView{Page: page})
 }
