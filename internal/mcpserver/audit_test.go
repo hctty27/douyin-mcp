@@ -112,7 +112,9 @@ func TestAccountScopedToolPermissionsAndAuditRedaction(t *testing.T) {
 		t.Fatalf("second client did not inherit the same account policy: %d %d", w.Code, called)
 	}
 	pat, _, err := authServer.CreateAPIToken("QwenWork", 30*24*time.Hour)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if w := call(pat, "douyin_prepare_write"); w.Code != 200 || called != 4 {
 		t.Fatalf("static bearer client did not inherit the account policy: %d %d", w.Code, called)
 	}
@@ -130,8 +132,12 @@ func TestAccountScopedToolPermissionsAndAuditRedaction(t *testing.T) {
 			auditJSON = append(auditJSON, raw...)
 			return nil
 		})
-	}); err != nil { t.Fatal(err) }
-	if count != 5 { t.Fatalf("expected 5 audit events, got %d", count) }
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if count != 5 {
+		t.Fatalf("expected 5 audit events, got %d", count)
+	}
 	if strings.Contains(string(auditJSON), "private-content") || strings.Contains(string(auditJSON), firstAccess) || strings.Contains(string(auditJSON), pat) {
 		t.Fatal("audit log stored sensitive request content or bearer token")
 	}

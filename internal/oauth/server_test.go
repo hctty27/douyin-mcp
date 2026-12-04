@@ -136,17 +136,25 @@ func TestOAuthAuthorizationCodePKCEFlow(t *testing.T) {
 	refreshReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	refreshRec := httptest.NewRecorder()
 	mux.ServeHTTP(refreshRec, refreshReq)
-	if refreshRec.Code != http.StatusOK { t.Fatalf("refresh exchange: %d %s", refreshRec.Code, refreshRec.Body.String()) }
+	if refreshRec.Code != http.StatusOK {
+		t.Fatalf("refresh exchange: %d %s", refreshRec.Code, refreshRec.Body.String())
+	}
 	var rotated map[string]any
-	if err := json.Unmarshal(refreshRec.Body.Bytes(), &rotated); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(refreshRec.Body.Bytes(), &rotated); err != nil {
+		t.Fatal(err)
+	}
 	newRefresh, _ := rotated["refresh_token"].(string)
 	newAccess, _ := rotated["access_token"].(string)
-	if newRefresh == "" || newRefresh == refreshToken || newAccess == "" { t.Fatal("refresh token was not rotated") }
+	if newRefresh == "" || newRefresh == refreshToken || newAccess == "" {
+		t.Fatal("refresh token was not rotated")
+	}
 	replayReq := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(refreshForm.Encode()))
 	replayReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	replayRec := httptest.NewRecorder()
 	mux.ServeHTTP(replayRec, replayReq)
-	if replayRec.Code != http.StatusBadRequest { t.Fatalf("old refresh token replay was accepted: %d", replayRec.Code) }
+	if replayRec.Code != http.StatusBadRequest {
+		t.Fatalf("old refresh token replay was accepted: %d", replayRec.Code)
+	}
 	if _, err := server.VerifyBearerToken(context.Background(), newAccess, httptest.NewRequest(http.MethodPost, "/mcp", nil)); err != nil {
 		t.Fatalf("rotated access token rejected: %v", err)
 	}
@@ -161,7 +169,9 @@ func TestRedirectURIAndPKCEValidation(t *testing.T) {
 		"http://127.0.0.1:8765/callback",
 		"http://[::1]:54321/callback",
 	} {
-		if !validRedirectURI(callback) { t.Fatalf("valid MCP client redirect rejected: %s", callback) }
+		if !validRedirectURI(callback) {
+			t.Fatalf("valid MCP client redirect rejected: %s", callback)
+		}
 	}
 	for _, callback := range []string{
 		"http://example.com/callback",
@@ -171,7 +181,9 @@ func TestRedirectURIAndPKCEValidation(t *testing.T) {
 		"http://192.0.2.10:8765/callback",
 		"https://example.com:invalid/callback",
 	} {
-		if validRedirectURI(callback) { t.Fatalf("unsafe redirect URI accepted: %s", callback) }
+		if validRedirectURI(callback) {
+			t.Fatalf("unsafe redirect URI accepted: %s", callback)
+		}
 	}
 	verifier := strings.Repeat("z", 43)
 	sum := sha256.Sum256([]byte(verifier))

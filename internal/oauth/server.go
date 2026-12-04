@@ -12,10 +12,10 @@ import (
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"html/template"
-	"net/http"
 	"net"
-	"strconv"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -75,7 +75,7 @@ type tokenRecord struct {
 	UserID    string    `json:"user_id"`
 	Scopes    []string  `json:"scopes"`
 	ExpiresAt time.Time `json:"expires_at"`
-	AccountID string `json:"account_id,omitempty"`
+	AccountID string    `json:"account_id,omitempty"`
 }
 
 func New(db *store.Store, issuer, ownerPassword string) *Server {
@@ -518,7 +518,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, registered clie
 	}
 	writeJSON(w, 200, map[string]any{
 		"access_token": access, "token_type": "Bearer",
-		"expires_in": int(tokenLifetime.Seconds()),
+		"expires_in":    int(tokenLifetime.Seconds()),
 		"refresh_token": refresh, "scope": strings.Join(record.Scopes, " "),
 	})
 }

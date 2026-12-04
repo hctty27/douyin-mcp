@@ -35,13 +35,13 @@ type portal struct {
 }
 
 type portalView struct {
-	Base, Page, Error, Version, Account, Expiry string
-	NewToken, NewTokenName                     string
-	Clients, Pending, Approved, Uploads        int
+	Base, Page, Error, Version, Account, Expiry              string
+	NewToken, NewTokenName                                   string
+	Clients, Pending, Approved, Uploads                      int
 	AccountCanWrite, AccountCanAvatar, AccountCanMaintenance bool
-	Connections []portalClient
-	APITokens   []portalToken
-	Events      []portalAudit
+	Connections                                              []portalClient
+	APITokens                                                []portalToken
+	Events                                                   []portalAudit
 }
 
 type portalClient struct {
@@ -54,8 +54,8 @@ type portalToken struct {
 
 type portalAudit struct {
 	At, Account, Client, Tool, Permission, Outcome string
-	StatusCode int
-	DurationMS int64
+	StatusCode                                     int
+	DurationMS                                     int64
 }
 
 func (s *Server) RegisterPortal(mux *http.ServeMux, oauthServer *oauth.Server) {
