@@ -9,10 +9,9 @@ ARG DOUYIN_CLI_SHA256
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tar coreutils \
     && rm -rf /var/lib/apt/lists/*
-COPY vendor-cli/ /archives/
 RUN set -eux; \
     archive="douyin-open-cli-${DOUYIN_CLI_VERSION}-linux-amd64.tar.gz"; \
-    cp "/archives/${archive}" "/tmp/${archive}"; \
+    curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 --proto "=https" --proto-redir "=https" "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/${archive}" -o "/tmp/${archive}"; \
     echo "${DOUYIN_CLI_SHA256}  /tmp/${archive}" | sha256sum -c -; \
     mkdir -p /out/skills; \
     tar -xzf "/tmp/${archive}" -C /out douyin-open-cli skills/douyin-open-cli; \
@@ -31,7 +30,10 @@ RUN --mount=type=cache,id=douyin-mcp-mod,target=/go/pkg/mod --mount=type=cache,i
        -trimpath -buildvcs=false -ldflags="-s -w" \
        -o /out/douyin-mcp ./cmd/server
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS wrapper
+ARG DOUYIN_CLI_VERSION
+ARG DOUYIN_CLI_SHA256
+LABEL io.douyin-mcp.cli.version="${DOUYIN_CLI_VERSION}" io.douyin-mcp.cli.sha256="${DOUYIN_CLI_SHA256}"
 ENV TZ=Asia/Shanghai \
     HOME=/data/home \
     DATA_DIR=/data \
@@ -48,9 +50,12 @@ RUN apt-get update \
     && mkdir -p /data/home /data/douyin-auth /data/uploads \
     && chown -R 10001:10001 /data
 COPY --from=build --chown=10001:10001 /out/douyin-mcp /usr/local/bin/douyin-mcp
-COPY --from=douyin-cli --chown=10001:10001 /out/douyin-open-cli.bin /usr/local/bin/douyin-open-cli
-COPY --from=douyin-cli --chown=10001:10001 /out/skills/douyin-open-cli /opt/douyin-open-cli/skills/douyin-open-cli
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/douyin-mcp"]
 CMD ["serve"]
+
+# Local build only: the official CLI is never included in the published wrapper.
+FROM wrapper AS runtime
+COPY --from=douyin-cli --chown=10001:10001 /out/douyin-open-cli.bin /usr/local/bin/douyin-open-cli
+COPY --from=douyin-cli --chown=10001:10001 /out/skills/douyin-open-cli /opt/douyin-open-cli/skills/douyin-open-cli

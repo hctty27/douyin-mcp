@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,21 +35,27 @@ type portal struct {
 }
 
 type portalView struct {
-	Base, Page, Error, Version, Account, Expiry string
-	Clients, Pending, Approved, Uploads         int
-	Connections                                 []portalClient
-	Events                                      []portalAudit
+	Base, Page, Error, Version, Account, Expiry              string
+	NewToken, NewTokenName                                   string
+	Clients, Pending, Approved, Uploads                      int
+	AccountCanWrite, AccountCanAvatar, AccountCanMaintenance bool
+	Connections                                              []portalClient
+	APITokens                                                []portalToken
+	Events                                                   []portalAudit
 }
 
 type portalClient struct {
-	ID, Name, CreatedAt, LastSeen, Status string
-	CanWrite, CanAvatar, CanMaintenance   bool
+	ID, Name, CreatedAt, LastSeen, Status, AuthType string
+}
+
+type portalToken struct {
+	ID, Name, CreatedAt, ExpiresAt string
 }
 
 type portalAudit struct {
-	At, Client, Tool, Permission, Outcome string
-	StatusCode                            int
-	DurationMS                            int64
+	At, Account, Client, Tool, Permission, Outcome string
+	StatusCode                                     int
+	DurationMS                                     int64
 }
 
 func (s *Server) RegisterPortal(mux *http.ServeMux, oauthServer *oauth.Server) {
@@ -61,7 +68,9 @@ func (s *Server) RegisterPortal(mux *http.ServeMux, oauthServer *oauth.Server) {
 	mux.HandleFunc("POST /admin/login", p.login)
 	mux.HandleFunc("POST /admin/logout", p.logout)
 	mux.HandleFunc("POST /admin/douyin-login", p.douyinLogin)
-	mux.HandleFunc("POST /admin/clients/permissions", p.setPermissions)
+	mux.HandleFunc("POST /admin/account/permissions", p.setAccountPermissions)
+	mux.HandleFunc("POST /admin/tokens/create", p.createAPIToken)
+	mux.HandleFunc("POST /admin/tokens/revoke", p.revokeAPIToken)
 	mux.HandleFunc("POST /admin/clients/revoke", p.revokeClient)
 }
 
@@ -141,6 +150,11 @@ func (p *portal) loadView(r *http.Request, page string) portalView {
 		p.app.accountMu.Unlock()
 	}
 
+	policy, _ := p.oauth.GetAccountPolicy(oauth.DefaultAccountID)
+	v.AccountCanWrite = hasPermission(policy.Permissions, "write")
+	v.AccountCanAvatar = hasPermission(policy.Permissions, "avatar")
+	v.AccountCanMaintenance = hasPermission(policy.Permissions, "maintenance")
+
 	clients, _ := p.oauth.ListClients()
 	v.Clients = len(clients)
 	lastSeen := map[string]time.Time{}
@@ -157,9 +171,7 @@ func (p *portal) loadView(r *http.Request, page string) portalView {
 		} else if c.Active {
 			pc.Status = "授权有效"
 		}
-		pc.CanWrite = c.LegacyAll || hasPermission(c.Permissions, "write")
-		pc.CanAvatar = c.LegacyAll || hasPermission(c.Permissions, "avatar")
-		pc.CanMaintenance = c.LegacyAll || hasPermission(c.Permissions, "maintenance")
+		pc.AuthType = c.AuthType
 		if t := lastSeen[c.ID]; !t.IsZero() {
 			pc.LastSeen = formatTime(t)
 		}
@@ -168,6 +180,13 @@ func (p *portal) loadView(r *http.Request, page string) portalView {
 		}
 	}
 	sort.Slice(v.Connections, func(i, j int) bool { return v.Connections[i].CreatedAt > v.Connections[j].CreatedAt })
+	apiTokens, _ := p.oauth.ListAPITokens()
+	for _, token := range apiTokens {
+		v.APITokens = append(v.APITokens, portalToken{
+			ID: token.ID, Name: token.Name, CreatedAt: formatTime(token.CreatedAt),
+			ExpiresAt: formatTime(token.ExpiresAt),
+		})
+	}
 
 	_ = p.app.DB.View(func(tx *bolt.Tx) error {
 		_ = tx.Bucket([]byte("pending_writes")).ForEach(func(_, raw []byte) error {
@@ -232,7 +251,7 @@ func (p *portal) viewAudit(events []auditEvent) []portalAudit {
 	out := make([]portalAudit, 0, len(events))
 	for _, e := range events {
 		out = append(out, portalAudit{
-			At: formatTime(e.At), Client: e.ClientName, Tool: e.Tool,
+			At: formatTime(e.At), Account: e.AccountID, Client: e.ClientName, Tool: e.Tool,
 			Permission: e.Permission, Outcome: e.Outcome,
 			StatusCode: e.StatusCode, DurationMS: e.DurationMS,
 		})
@@ -343,7 +362,7 @@ func (p *portal) douyinLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin", 303)
 }
 
-func (p *portal) setPermissions(w http.ResponseWriter, r *http.Request) {
+func (p *portal) setAccountPermissions(w http.ResponseWriter, r *http.Request) {
 	if !p.form(w, r) {
 		return
 	}
@@ -351,21 +370,71 @@ func (p *portal) setPermissions(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
-	id := r.PostForm.Get("client_id")
-	if len(id) < 24 || len(id) > 64 {
-		http.Error(w, "Invalid client", 400)
-		return
-	}
 	permissions := r.PostForm["permission"]
 	if !hasPermission(permissions, "read") {
 		http.Error(w, "Read permission is mandatory", 400)
 		return
 	}
-	if err := p.oauth.SetClientPermissions(id, permissions); err != nil {
-		http.Error(w, "Unable to update client permissions", 400)
+	if err := p.oauth.SetAccountPermissions(oauth.DefaultAccountID, permissions); err != nil {
+		http.Error(w, "Unable to update account permissions", 400)
 		return
 	}
-	p.app.recordAudit(auditEvent{ClientName: "owner", Tool: "admin.client.permissions.update", Permission: "admin", Outcome: "success", StatusCode: 200})
+	p.app.recordAudit(auditEvent{AccountID: oauth.DefaultAccountID, ClientName: "owner", Tool: "admin.account.permissions.update", Permission: "admin", Outcome: "success", StatusCode: 200})
+	http.Redirect(w, r, "/admin", 303)
+}
+
+func (p *portal) createAPIToken(w http.ResponseWriter, r *http.Request) {
+	if !p.form(w, r) {
+		return
+	}
+	if !p.authorized(r) {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	name := r.PostForm.Get("name")
+	days := 90
+	if value := r.PostForm.Get("days"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			http.Error(w, "Invalid token lifetime", 400)
+			return
+		}
+		days = parsed
+	}
+	token, info, err := p.oauth.CreateAPIToken(name, time.Duration(days)*24*time.Hour)
+	if err != nil {
+		http.Error(w, "Unable to create bearer token: "+err.Error(), 400)
+		return
+	}
+	p.app.recordAudit(auditEvent{AccountID: info.AccountID, ClientName: "owner", Tool: "admin.account.token.create", Permission: "admin", Outcome: "success", StatusCode: 200})
+	v := p.loadView(r, "admin")
+	v.NewToken = token
+	v.NewTokenName = info.Name
+	p.render(w, 200, v)
+}
+
+func (p *portal) revokeAPIToken(w http.ResponseWriter, r *http.Request) {
+	if !p.form(w, r) {
+		return
+	}
+	if !p.authorized(r) {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	if r.PostForm.Get("confirm") != "yes" {
+		http.Error(w, "Explicit confirmation required", 400)
+		return
+	}
+	id := r.PostForm.Get("token_id")
+	if len(id) < 12 || len(id) > 64 {
+		http.Error(w, "Invalid token", 400)
+		return
+	}
+	if err := p.oauth.RevokeAPIToken(id); err != nil {
+		http.Error(w, "Unable to revoke token", 400)
+		return
+	}
+	p.app.recordAudit(auditEvent{AccountID: oauth.DefaultAccountID, ClientName: "owner", Tool: "admin.account.token.revoke", Permission: "admin", Outcome: "success", StatusCode: 200})
 	http.Redirect(w, r, "/admin", 303)
 }
 

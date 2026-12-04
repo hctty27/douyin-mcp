@@ -25,6 +25,8 @@ var buckets = [][]byte{
 	[]byte("pending_writes"),
 	[]byte("upload_tickets"),
 	[]byte("audit_events"),
+	[]byte("account_policies"),
+	[]byte("api_tokens"),
 }
 
 func Open(path string) (*Store, error) {
@@ -102,7 +104,7 @@ func (s *Store) View(fn func(*bolt.Tx) error) error {
 // for one day beyond expiry to aid diagnosis of uncertain outcomes.
 func (s *Store) CleanupExpired(now time.Time) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
-		for _, name := range []string{"oauth_requests", "oauth_codes", "access_tokens", "refresh_tokens", "pending_writes", "audit_events"} {
+		for _, name := range []string{"oauth_requests", "oauth_codes", "access_tokens", "refresh_tokens", "pending_writes", "audit_events", "api_tokens"} {
 			b := tx.Bucket([]byte(name))
 			var keys [][]byte
 			if err := b.ForEach(func(k, v []byte) error {

@@ -112,7 +112,7 @@ func (s *Server) LoginHandler() http.Handler {
 			if p != nil && !time.Now().Before(p.expires) {
 				s.login = nil
 			}
-			http.Error(w, "登录链接已过期或失效，请在 Gemini 重新发起登录。", 410)
+			http.Error(w, "登录链接已过期或失效，请在 AI 客户端 重新发起登录。", 410)
 			return
 		}
 		path := "/login/" + p.token
@@ -282,15 +282,15 @@ func renderLogin(w http.ResponseWriter, code int, v loginView) {
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>抖音账号授权</title>
 <style>body{margin:0;background:#10151e;color:#f0f4f8;font:16px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center}main{box-sizing:border-box;width:min(440px,calc(100% - 32px));padding:28px;border:1px solid #344154;border-radius:18px;background:#192332}h1{font-size:24px;margin:0 0 14px}p{line-height:1.6;color:#b6c2d2}input,button{box-sizing:border-box;width:100%;padding:13px;border-radius:9px;font:inherit}input{background:#0d1520;color:white;border:1px solid #536277;margin:8px 0 14px}button{background:#67d49b;border:0;color:#10231a;font-weight:700;cursor:pointer}button:disabled{opacity:.65}img{display:block;width:min(100%,280px);height:auto;margin:20px auto;background:white;padding:8px;border-radius:8px}small{color:#9aaabf}a{color:#8ec8ff}.error{color:#ffb4ab}</style></head><body><main><h1>抖音账号授权</h1>
-{{if .Success}}<p>当前账号已经登录。请返回 Gemini 查询账号状态。</p>
+{{if .Success}}<p>当前账号已经登录。请返回 AI 客户端 查询账号状态。</p>
 {{else if .QR}}<p>请使用抖音 App「扫一扫」扫描下方二维码，并在手机上确认授权。</p><p><small>官方 CLI 将申请默认权限（包括 AI 分身权限），MCP 提供已注册的分身能力，写入须另行批准。请先阅读<a href="https://lf3-cdn-tos.draftstatic.com/obj/ies-hotsoon-draft/microapp/86028a46-aa98-44d8-96eb-7b6add11cbe9.html" target="_blank" rel="noopener noreferrer">官方使用说明</a>。</small></p><img id="qr" src="{{.QR}}" alt="抖音登录二维码"><p id="status" role="status">等待扫码确认</p><button id="check">已扫码，开始检测</button><p><small id="expiry"></small></p>
 <script nonce="{{.Nonce}}">
 const button=document.getElementById('check'),status=document.getElementById('status'),qr=document.getElementById('qr'),expiry=document.getElementById('expiry');
 const end=Date.parse({{.Expires}});let running=false,done=false;
 function finish(msg){done=true;running=false;qr.remove();button.disabled=true;status.textContent=msg;}
-function tick(){if(done)return;let left=Math.ceil((end-Date.now())/1000);expiry.textContent='二维码剩余 '+Math.max(0,left)+' 秒';if(left<=0&&!running){finish('二维码已过期，请返回 Gemini 重新发起登录。');}}
+function tick(){if(done)return;let left=Math.ceil((end-Date.now())/1000);expiry.textContent='二维码剩余 '+Math.max(0,left)+' 秒';if(left<=0&&!running){finish('二维码已过期，请返回 AI 客户端 重新发起登录。');}}
 tick();setInterval(tick,1000);
-async function poll(){if(done||!running)return;let delay=5;try{const res=await fetch(location.pathname+'/poll',{method:'POST',credentials:'same-origin',cache:'no-store'});if(done)return;if(res.status===410){finish('登录链接已失效，请返回 Gemini 查询状态或重新登录。');return;}if(res.status===401||res.status===403){finish('浏览器授权已失效，请重新发起登录。');return;}const d=await res.json();if(done)return;if(d.status==='success'){finish('登录成功！请返回 Gemini 查询账号信息。');return;}delay=Math.max(3,d.retry_after_seconds||5);status.textContent=d.status==='retry'?'暂时无法确认，正在重试…':'等待抖音确认，正在自动检测…';}catch(e){if(done)return;status.textContent='网络暂时不可用，正在重试…';}if(Date.now()>=end){finish('二维码有效期已结束，请返回 Gemini 核对登录状态。');return;}if(!done)setTimeout(poll,delay*1000);}
+async function poll(){if(done||!running)return;let delay=5;try{const res=await fetch(location.pathname+'/poll',{method:'POST',credentials:'same-origin',cache:'no-store'});if(done)return;if(res.status===410){finish('登录链接已失效，请返回 AI 客户端 查询状态或重新登录。');return;}if(res.status===401||res.status===403){finish('浏览器授权已失效，请重新发起登录。');return;}const d=await res.json();if(done)return;if(d.status==='success'){finish('登录成功！请返回 AI 客户端 查询账号信息。');return;}delay=Math.max(3,d.retry_after_seconds||5);status.textContent=d.status==='retry'?'暂时无法确认，正在重试…':'等待抖音确认，正在自动检测…';}catch(e){if(done)return;status.textContent='网络暂时不可用，正在重试…';}if(Date.now()>=end){finish('二维码有效期已结束，请返回 AI 客户端 核对登录状态。');return;}if(!done)setTimeout(poll,delay*1000);}
 button.addEventListener('click',()=>{if(running||done)return;running=true;button.disabled=true;status.textContent='正在检测登录状态…';poll();});window.addEventListener('pagehide',()=>{done=true;qr.remove();});
 </script>
-{{else}}<p>请输入服务器管理密码，验证后才会获取官方抖音二维码。请勿在 Gemini 聊天中输入密码。</p>{{if .Error}}<p class="error">{{.Error}}</p>{{end}}<form method="post" autocomplete="off"><label for="password">管理密码</label><input id="password" name="password" type="password" required autocomplete="current-password"><button type="submit">验证并获取二维码</button></form><p><small>此链接为临时私人链接，仅供发起授权的用户使用。</small></p>{{end}}</main></body></html>`))
+{{else}}<p>请输入服务器管理密码，验证后才会获取官方抖音二维码。请勿在 AI 客户端 聊天中输入密码。</p>{{if .Error}}<p class="error">{{.Error}}</p>{{end}}<form method="post" autocomplete="off"><label for="password">管理密码</label><input id="password" name="password" type="password" required autocomplete="current-password"><button type="submit">验证并获取二维码</button></form><p><small>此链接为临时私人链接，仅供发起授权的用户使用。</small></p>{{end}}</main></body></html>`))

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"github.com/hctty27/douyin-mcp/internal/oauth"
 	"github.com/hctty27/douyin-mcp/internal/store"
 	"net/http/httptest"
 	"net/url"
@@ -60,6 +61,14 @@ func TestBrowserApprovalAndAtomicClaim(t *testing.T) {
 	}
 	if post(app.OwnerPassword, app.BaseURL) != 200 {
 		t.Fatal("valid approval rejected")
+	}
+	// A browser-approved operation must still fail if its account group is disabled.
+	if _, err := claimPending(db, code); err == nil {
+		t.Fatal("approved write bypassed the account policy")
+	}
+	authServer := oauth.New(db, app.BaseURL, app.OwnerPassword)
+	if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read", "write"}); err != nil {
+		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
 	var n atomic.Int32

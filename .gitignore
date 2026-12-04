@@ -16,3 +16,6 @@ uploads/
 .DS_Store
 .idea/
 .vscode/
+
+# Official CLI archives are downloaded from the official CDN, never tracked.
+vendor-cli/

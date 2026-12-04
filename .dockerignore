@@ -8,5 +8,3 @@
 !internal/**
 !.gitignore
 
-!vendor-cli/
-!vendor-cli/*.tar.gz

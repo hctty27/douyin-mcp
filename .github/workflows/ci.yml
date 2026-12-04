@@ -1,0 +1,52 @@
+name: Go CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+      - name: Check formatting
+        run: |
+          gofmt -d ./cmd ./internal
+          test -z "$(gofmt -l ./cmd ./internal)"
+      - name: Test
+        run: go test ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Build
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /tmp/douyin-mcp ./cmd/server
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check deployment scripts
+        run: |
+          bash -n deploy/deploy-image.sh deploy/smoke-image.sh deploy/test-deploy-image.sh deploy/assemble-image.sh
+          bash deploy/test-deploy-image.sh
+          docker compose config --quiet
+      - name: Build Linux AMD64 application wrapper
+        run: docker build --platform linux/amd64 --target wrapper -t douyin-mcp:ci .
+      - name: Assemble and test isolated image
+        run: |
+          assembled=$(bash deploy/assemble-image.sh douyin-mcp:ci)
+          bash deploy/smoke-image.sh "$assembled"
+          docker run --rm --network none --entrypoint /bin/sh douyin-mcp:ci -c 'test ! -e /usr/local/bin/douyin-open-cli && test ! -e /opt/douyin-open-cli'
