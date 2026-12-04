@@ -147,6 +147,18 @@ func serve() error {
 	mux.Handle("/mcp", auditedMCP)
 	mux.Handle("/mcp/", auditedMCP)
 
+	// Legacy SSE remains available for MCP clients that have not moved to
+	// Streamable HTTP. New clients should prefer /mcp.
+	sseHandler := mcp.NewSSEHandler(func(*http.Request) *mcp.Server {
+		return douyinMCP
+	}, &mcp.SSEOptions{MaxRequestBodyBytes: 1 << 20})
+	protectedSSE := auth.RequireBearerToken(oauthServer.VerifyBearerToken, &auth.RequireBearerTokenOptions{
+		Scopes: []string{"mcp"}, ResourceMetadataURL: cfg.PublicBaseURL + "/.well-known/oauth-protected-resource",
+	})(sseHandler)
+	auditedSSE := app.AuditHandler(oauthServer, protectedSSE)
+	mux.Handle("/sse", auditedSSE)
+	mux.Handle("/sse/", auditedSSE)
+
 	handler := securityHeaders(limitPublicRequests(mux))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,

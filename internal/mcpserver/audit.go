@@ -16,6 +16,7 @@ import (
 
 type auditEvent struct {
 	At         time.Time `json:"at"`
+	AccountID  string    `json:"account_id"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	ClientID   string    `json:"client_id,omitempty"`
 	ClientName string    `json:"client_name"`
@@ -60,11 +61,8 @@ func requiredToolPermission(name string) string {
 	}
 }
 
-func clientAllows(info oauth.ClientInfo, permission string) bool {
-	if info.LegacyAll {
-		return true
-	}
-	for _, p := range info.Permissions {
+func accountAllows(policy oauth.AccountPolicy, permission string) bool {
+	for _, p := range policy.Permissions {
 		if p == permission {
 			return true
 		}
@@ -193,7 +191,7 @@ func responseOutcome(status int, body []byte) string {
 	return "success"
 }
 
-// AuditHandler enforces per-client tool groups and records tool name/outcome only.
+// AuditHandler enforces the Douyin account policy for every connected client and records tool name/outcome only.
 // Tool arguments, response bodies, bearer tokens and network addresses are never stored.
 func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -222,10 +220,14 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 			next.ServeHTTP(w, r)
 			return
 		}
+		policy, policyErr := authServer.GetAccountPolicy(info.AccountID)
+		if policyErr != nil {
+			policy = oauth.AccountPolicy{AccountID: info.AccountID, Permissions: []string{"read"}}
+		}
 		for _, call := range calls {
 			permission := requiredToolPermission(call.Tool)
-			if !clientAllows(info, permission) {
-				s.recordAudit(auditEvent{ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: permission, Outcome: "denied", StatusCode: http.StatusForbidden})
+			if !accountAllows(policy, permission) {
+				s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: permission, Outcome: "denied", StatusCode: http.StatusForbidden})
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Cache-Control", "no-store")
 				w.WriteHeader(http.StatusForbidden)
@@ -249,7 +251,7 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 		}
 		outcome := responseOutcome(status, capture.body.Bytes())
 		for _, call := range calls {
-			s.recordAudit(auditEvent{ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: requiredToolPermission(call.Tool), Outcome: outcome, StatusCode: status, DurationMS: time.Since(started).Milliseconds()})
+			s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: requiredToolPermission(call.Tool), Outcome: outcome, StatusCode: status, DurationMS: time.Since(started).Milliseconds()})
 		}
 	})
 }
