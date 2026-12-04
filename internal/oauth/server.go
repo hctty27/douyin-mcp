@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hctty27/douyin-mcp/internal/webui"
 	bolt "go.etcd.io/bbolt"
 	"html/template"
 	"net"
@@ -328,11 +329,15 @@ func (s *Server) authorizePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = authorizeTemplate.Execute(w, map[string]any{
+	view := map[string]any{
 		"RequestID": requestID, "CSRF": csrf, "UserCSRF": userCSRF,
 		"UserEmail": userEmail, "LegacyOwner": s.accounts == nil,
 		"ClientName": registered.Name, "Scope": scope, "Issuer": s.issuer, "RedirectURI": redirectURI,
-	})
+	}
+	if webui.Render(w, http.StatusOK, "oauth-consent", s.issuer, view) {
+		return
+	}
+	_ = authorizeTemplate.Execute(w, view)
 }
 
 func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {

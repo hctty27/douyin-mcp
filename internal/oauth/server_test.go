@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/hctty27/douyin-mcp/internal/testui"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -65,7 +66,17 @@ func TestOAuthAuthorizationCodePKCEFlow(t *testing.T) {
 		t.Fatal("OAuth form referrer policy must preserve same-origin POST without leaking path")
 	}
 	requestID := regexp.MustCompile(`name="request_id" value="([^"]+)"`).FindStringSubmatch(authRec.Body.String())
+	if len(requestID) != 2 {
+		if value := testui.Field(authRec.Body.String(), "RequestID"); value != "" {
+			requestID = []string{"", value}
+		}
+	}
 	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(authRec.Body.String())
+	if len(csrf) != 2 {
+		if value := testui.Field(authRec.Body.String(), "CSRF"); value != "" {
+			csrf = []string{"", value}
+		}
+	}
 	if len(requestID) != 2 || len(csrf) != 2 {
 		t.Fatal("authorization form did not contain request id and CSRF token")
 	}

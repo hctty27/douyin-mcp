@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"github.com/hctty27/douyin-mcp/internal/testui"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -85,6 +86,11 @@ func TestApprovalIsBoundToTheOwningEmailSession(t *testing.T) {
 		t.Fatalf("approval page did not use the user's session: %d %s", getRec.Code, getRec.Body.String())
 	}
 	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(getRec.Body.String())
+	if len(csrf) != 2 {
+		if value := testui.Field(getRec.Body.String(), "CSRF"); value != "" {
+			csrf = []string{"", value}
+		}
+	}
 	if len(csrf) != 2 {
 		t.Fatal("approval page omitted CSRF token")
 	}

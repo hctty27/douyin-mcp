@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"github.com/hctty27/douyin-mcp/internal/webui"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -77,6 +78,18 @@ func (s *Server) ApprovalHandler() http.Handler {
 		switch r.Method {
 		case "GET":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			agreementURL := ""
+			if p.Operation == "avatar.agreement.confirm" {
+				if raw, ok := p.Arguments["agreement_url"].(string); ok {
+					if u, err := url.Parse(raw); err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil {
+						agreementURL = raw
+					}
+				}
+			}
+			view := map[string]any{"Operation": p.Operation, "Summary": p.Summary, "UserMode": userMode, "UserEmail": userEmail, "CSRF": csrf, "AgreementURL": agreementURL}
+			if webui.Render(w, 200, "approval", s.BaseURL, view) {
+				return
+			}
 			_ = approvalPage.Execute(w, approvalView{pendingWrite: p, UserMode: userMode, UserEmail: userEmail, CSRF: csrf})
 		case "POST":
 			if r.Header.Get("Origin") != s.BaseURL {

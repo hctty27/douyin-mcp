@@ -93,6 +93,13 @@ func (p *portal) render(w http.ResponseWriter, code int, v portalView) {
 	private := v.Page == "admin" || v.Page == "audit" || v.Page == "login"
 	p.headers(w, private)
 	v.Base = p.app.BaseURL
+	page := v.Page
+	if page == "login" {
+		page = "admin-login"
+	}
+	if private && webui.Render(w, code, page, v.Base, v) {
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_ = portalTemplates.ExecuteTemplate(w, "page", v)

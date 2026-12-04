@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"github.com/hctty27/douyin-mcp/internal/testui"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -61,6 +62,11 @@ func TestPortalOwnerCanManageAccountPolicyConnectionsAndTokens(t *testing.T) {
 		t.Fatalf("static token creation failed: %d %s", created.Code, created.Body.String())
 	}
 	match := regexp.MustCompile("<code class=\\\"token-value\\\">([^<]+)</code>").FindStringSubmatch(created.Body.String())
+	if len(match) != 2 {
+		if value := testui.Field(created.Body.String(), "NewToken"); value != "" {
+			match = []string{"", value}
+		}
+	}
 	if len(match) != 2 {
 		t.Fatal("new bearer token was not displayed once in the owner console")
 	}

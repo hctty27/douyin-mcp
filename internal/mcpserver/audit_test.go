@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/hctty27/douyin-mcp/internal/testui"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -46,7 +47,17 @@ func issueAuditTestToken(t *testing.T, app *Server) (*oauth.Server, string, stri
 		t.Fatalf("authorize: %d %s", authRec.Code, authRec.Body.String())
 	}
 	requestID := regexp.MustCompile("name=\"request_id\" value=\"([^\"]+)\"").FindStringSubmatch(authRec.Body.String())
+	if len(requestID) != 2 {
+		if value := testui.Field(authRec.Body.String(), "RequestID"); value != "" {
+			requestID = []string{"", value}
+		}
+	}
 	csrf := regexp.MustCompile("name=\"csrf\" value=\"([^\"]+)\"").FindStringSubmatch(authRec.Body.String())
+	if len(csrf) != 2 {
+		if value := testui.Field(authRec.Body.String(), "CSRF"); value != "" {
+			csrf = []string{"", value}
+		}
+	}
 	if len(requestID) != 2 || len(csrf) != 2 {
 		t.Fatal("OAuth form fields missing")
 	}

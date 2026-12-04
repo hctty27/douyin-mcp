@@ -44,7 +44,7 @@ func TestReactPortalAssets(t *testing.T) {
 	if w := get("/portal-assets/README.txt"); w.Code != 404 {
 		t.Fatal("non-public asset exposed")
 	}
-	if w := get("/admin"); strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src") {
-		t.Fatal("admin CSP relaxed")
+	if w := get("/admin"); strings.Contains(w.Header().Get("Content-Security-Policy"), "unsafe-inline") {
+		t.Fatal("admin CSP allows inline scripts")
 	}
 }
