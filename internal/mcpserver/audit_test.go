@@ -1,0 +1,134 @@
+package mcpserver
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/hctty27/douyin-mcp/internal/oauth"
+	bolt "go.etcd.io/bbolt"
+)
+
+func issueAuditTestToken(t *testing.T, app *Server) (*oauth.Server, string, string) {
+	t.Helper()
+	authServer := oauth.New(app.DB, app.BaseURL, app.OwnerPassword)
+	mux := http.NewServeMux()
+	authServer.Register(mux)
+	registerBody := "{\"client_name\":\"Audit test client\",\"redirect_uris\":[\"https://oauth-redirect.googleusercontent.com/r/audit-test\"],\"token_endpoint_auth_method\":\"none\"}"
+	registerReq := httptest.NewRequest(http.MethodPost, "/oauth/register", strings.NewReader(registerBody))
+	registerReq.Header.Set("Content-Type", "application/json")
+	registerRec := httptest.NewRecorder()
+	mux.ServeHTTP(registerRec, registerReq)
+	if registerRec.Code != http.StatusCreated {
+		t.Fatalf("register client: %d %s", registerRec.Code, registerRec.Body.String())
+	}
+	var registered map[string]any
+	if err := json.Unmarshal(registerRec.Body.Bytes(), &registered); err != nil {
+		t.Fatal(err)
+	}
+	clientID, _ := registered["client_id"].(string)
+	verifier := strings.Repeat("V", 43)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	query := url.Values{"client_id": {clientID}, "redirect_uri": {"https://oauth-redirect.googleusercontent.com/r/audit-test"}, "response_type": {"code"}, "state": {"audit-state"}, "code_challenge": {challenge}, "code_challenge_method": {"S256"}, "scope": {"mcp"}}
+	authReq := httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+query.Encode(), nil)
+	authRec := httptest.NewRecorder()
+	mux.ServeHTTP(authRec, authReq)
+	if authRec.Code != http.StatusOK {
+		t.Fatalf("authorize: %d %s", authRec.Code, authRec.Body.String())
+	}
+	requestID := regexp.MustCompile("name=\"request_id\" value=\"([^\"]+)\"").FindStringSubmatch(authRec.Body.String())
+	csrf := regexp.MustCompile("name=\"csrf\" value=\"([^\"]+)\"").FindStringSubmatch(authRec.Body.String())
+	if len(requestID) != 2 || len(csrf) != 2 {
+		t.Fatal("OAuth form fields missing")
+	}
+	form := url.Values{"request_id": {requestID[1]}, "csrf": {csrf[1]}, "password": {app.OwnerPassword}, "decision": {"approve"}}
+	approveReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
+	approveReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	approveReq.Header.Set("Origin", app.BaseURL)
+	approveRec := httptest.NewRecorder()
+	mux.ServeHTTP(approveRec, approveReq)
+	if approveRec.Code != http.StatusFound {
+		t.Fatalf("approve: %d %s", approveRec.Code, approveRec.Body.String())
+	}
+	redirect, _ := url.Parse(approveRec.Header().Get("Location"))
+	code := redirect.Query().Get("code")
+	tokenForm := url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code}, "redirect_uri": {"https://oauth-redirect.googleusercontent.com/r/audit-test"}, "code_verifier": {verifier}}
+	tokenReq := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(tokenForm.Encode()))
+	tokenReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	tokenRec := httptest.NewRecorder()
+	mux.ServeHTTP(tokenRec, tokenReq)
+	if tokenRec.Code != http.StatusOK {
+		t.Fatalf("token: %d %s", tokenRec.Code, tokenRec.Body.String())
+	}
+	var tokenResponse map[string]any
+	if err := json.Unmarshal(tokenRec.Body.Bytes(), &tokenResponse); err != nil {
+		t.Fatal(err)
+	}
+	access, _ := tokenResponse["access_token"].(string)
+	return authServer, clientID, access
+}
+
+func TestPerClientToolPermissionsAndAuditRedaction(t *testing.T) {
+	app, _ := newAvatarTest(t)
+	authServer, clientID, access := issueAuditTestToken(t, app)
+	called := 0
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"isError\":false}}"))
+	})
+	handler := app.AuditHandler(authServer, next)
+	call := func(tool string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":%q,\"arguments\":{\"text\":\"private-content\"}}}", tool)
+		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+access)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := call("douyin_user_profile"); w.Code != 200 {
+		t.Fatalf("read tool rejected: %d %s", w.Code, w.Body.String())
+	}
+	if w := call("douyin_prepare_write"); w.Code != http.StatusForbidden || called != 1 {
+		t.Fatalf("write should be denied by default: status=%d called=%d body=%s", w.Code, called, w.Body.String())
+	}
+	if err := authServer.SetClientPermissions(clientID, []string{"read", "write"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := call("douyin_prepare_write"); w.Code != 200 || called != 2 {
+		t.Fatalf("granted write tool rejected: %d %d", w.Code, called)
+	}
+	if requiredToolPermission("douyin_prepare_avatar_write") != "avatar" ||
+		requiredToolPermission("douyin_prepare_cli_update") != "maintenance" ||
+		requiredToolPermission("douyin_create_audio_upload_link") != "avatar" ||
+		requiredToolPermission("future_unclassified_tool") != "unknown" {
+		t.Fatal("special or unknown tool groups classified incorrectly")
+	}
+	if clientAllows(oauth.ClientInfo{Permissions: []string{"read"}}, "unknown") {
+		t.Fatal("unclassified future tool must fail closed for explicit permission policies")
+	}
+	var auditJSON []byte
+	count := 0
+	if err := app.DB.View(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte("audit_events")).ForEach(func(_, raw []byte) error { count++; auditJSON = append(auditJSON, raw...); return nil })
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if count != 3 {
+		t.Fatalf("expected 3 audit events, got %d", count)
+	}
+	if strings.Contains(string(auditJSON), "private-content") || strings.Contains(string(auditJSON), access) {
+		t.Fatal("audit log stored sensitive request content or bearer token")
+	}
+	if !strings.Contains(string(auditJSON), "\"outcome\":\"denied\"") || !strings.Contains(string(auditJSON), "\"tool\":\"douyin_prepare_write\"") {
+		t.Fatal("audit log missing denied tool record")
+	}
+}

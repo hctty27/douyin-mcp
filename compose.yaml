@@ -1,0 +1,75 @@
+name: douyin-mcp
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DOUYIN_CLI_VERSION: "1.0.7"
+        DOUYIN_CLI_SHA256: "b57007fe99b2fb135919bda5f2f340156afb970abde7e4885a0657a541ac7bc1"
+    image: douyin-mcp:local
+    container_name: douyin-mcp
+    restart: unless-stopped
+    init: true
+    read_only: true
+    user: "10001:10001"
+    environment:
+      HTTP_ADDR: ":8080"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-https://douyin-mcp.hcsi.cc}"
+      DATA_DIR: /data
+      STATE_DB_PATH: /data/state.db
+      DOUYIN_OPEN_CLI: /usr/local/bin/douyin-open-cli
+      DOUYIN_OPEN_CLI_AUTH_DIR: /data/douyin-auth
+      OWNER_PASSWORD_FILE: /run/secrets/owner_password
+      UPLOAD_DIR: /data/uploads
+      LOG_LEVEL: info
+      TZ: Asia/Shanghai
+    secrets:
+      - owner_password
+    volumes:
+      - douyin-mcp-data:/data
+      - /etc/machine-id:/etc/machine-id:ro
+    networks:
+      my-network:
+        aliases:
+          - douyin-mcp
+    expose:
+      - "8080"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 2048
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/douyin-mcp", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  douyin-mcp-data:
+    name: douyin-mcp-data
+
+networks:
+  my-network:
+    external: true
+    name: my-network
+
+secrets:
+  owner_password:
+    file: ./secrets/owner_password

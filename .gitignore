@@ -1,0 +1,18 @@
+.env
+.env.*
+!.env.example
+secrets/*
+!secrets/.gitkeep
+data/
+*.db
+*.db-shm
+*.db-wal
+uploads/
+*.log
+
+# Local backups and editor/OS files
+*.bak
+*.backup
+.DS_Store
+.idea/
+.vscode/
