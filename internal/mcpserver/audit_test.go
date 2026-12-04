@@ -157,7 +157,7 @@ func TestConfirmationUsesActualOperationPermission(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	for _, tc := range []struct {
-		operation string
+		operation  string
 		permission string
 	}{
 		{"comment.create", "write"},

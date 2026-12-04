@@ -130,17 +130,17 @@ func (s *Server) VerifyBearerToken(ctx context.Context, token string, _ *http.Re
 func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 	s.publicJSON(w)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"issuer":                                s.issuer,
+		"issuer":                                         s.issuer,
 		"authorization_response_iss_parameter_supported": true,
-		"authorization_endpoint":                s.issuer + "/oauth/authorize",
-		"token_endpoint":                        s.issuer + "/oauth/token",
-		"registration_endpoint":                 s.issuer + "/oauth/register",
-		"revocation_endpoint":                   s.issuer + "/oauth/revoke",
-		"response_types_supported":              []string{"code"},
-		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
-		"code_challenge_methods_supported":      []string{"S256"},
-		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_post", "client_secret_basic"},
-		"scopes_supported":                      []string{scopeMCP},
+		"authorization_endpoint":                         s.issuer + "/oauth/authorize",
+		"token_endpoint":                                 s.issuer + "/oauth/token",
+		"registration_endpoint":                          s.issuer + "/oauth/register",
+		"revocation_endpoint":                            s.issuer + "/oauth/revoke",
+		"response_types_supported":                       []string{"code"},
+		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
+		"code_challenge_methods_supported":               []string{"S256"},
+		"token_endpoint_auth_methods_supported":          []string{"none", "client_secret_post", "client_secret_basic"},
+		"scopes_supported":                               []string{scopeMCP},
 	})
 }
 

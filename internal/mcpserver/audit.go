@@ -77,8 +77,8 @@ func accountAllows(policy oauth.AccountPolicy, permission string) bool {
 }
 
 type auditCall struct {
-	ID   json.RawMessage
-	Tool string
+	ID        json.RawMessage
+	Tool      string
 	Arguments json.RawMessage
 }
 
@@ -87,7 +87,7 @@ func parseAuditCall(body []byte) []auditCall {
 		Method string          `json:"method"`
 		ID     json.RawMessage `json:"id"`
 		Params struct {
-			Name string `json:"name"`
+			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
 		} `json:"params"`
 	}
@@ -104,8 +104,8 @@ func parseAuditCall(body []byte) []auditCall {
 			Method string          `json:"method"`
 			ID     json.RawMessage `json:"id"`
 			Params struct {
-				Name string `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
+				Name      string          `json:"name"`
+				Arguments json.RawMessage `json:"arguments"`
 			} `json:"params"`
 		}
 		if json.Unmarshal(raw, &item) == nil && item.Method == "tools/call" && item.Params.Name != "" {
