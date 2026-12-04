@@ -25,6 +25,11 @@ jobs:
       - name: Build React portal
         working-directory: frontend
         run: npm ci && npm run build
+      - name: Browser regression tests
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26.5"
