@@ -124,13 +124,17 @@ func (s *Server) LoginHandler() http.Handler {
 		userMode := s.Accounts != nil && s.UserID != "owner"
 		if userMode {
 			user, err := s.Accounts.CurrentUser(r)
-			if err != nil || user.ID != s.UserID {
+			if err != nil {
 				if r.Method == "GET" {
 					returnTo := r.URL.RequestURI()
 					http.Redirect(w, r, "/login?return_to="+url.QueryEscape(returnTo), http.StatusSeeOther)
 				} else {
 					http.Error(w, "Login required", http.StatusUnauthorized)
 				}
+				return
+			}
+			if user.ID != s.UserID {
+				http.Error(w, "This login link belongs to another user account", http.StatusForbidden)
 				return
 			}
 			userCSRF = s.Accounts.CSRFToken(r)

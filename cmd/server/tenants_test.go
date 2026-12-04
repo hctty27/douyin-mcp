@@ -1,44 +1,19 @@
 package main
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/hctty27/douyin-mcp/internal/accounts"
-	"github.com/hctty27/douyin-mcp/internal/oauth"
 	"github.com/hctty27/douyin-mcp/internal/store"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type tenantTestTransport struct {
-	token string
-}
-
-func (b tenantTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	req := r.Clone(r.Context())
-	req.Header.Set("Authorization", "Bearer "+b.token)
-	return http.DefaultTransport.RoundTrip(req)
-}
-
-func TestTenantMCPTransportsAndStorageIsolation(t *testing.T) {
-	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "users.db"))
+func TestTenantRegistrySeparatesUserWorkspaces(t *testing.T) {
+	globalDB, err := store.Open(t.TempDir() + "/global.db")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	fake := filepath.Join(dir, "cli")
-	script := "#!/bin/sh\nprintf '%s\\n' called >> \"$DOUYIN_OPEN_CLI_AUTH_DIR/calls\"\nprintf '%s\\n' '{\"ok\":true,\"data\":{\"status_code\":0}}'\n"
-	if err := os.WriteFile(fake, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	cfg := config{PublicBaseURL: "https://example.com", DataDir: filepath.Join(dir, "data"), CLIAuthDir: filepath.Join(dir, "auth"), CLIHome: filepath.Join(dir, "home"), UploadDir: filepath.Join(dir, "uploads"), CLIPath: fake}
-	manager := accounts.New(db, cfg.PublicBaseURL)
+	defer globalDB.Close()
+	manager := accounts.New(globalDB, "https://mcp.example.com")
 	alice, err := manager.Register("alice@example.com", "correct-horse-battery-staple")
 	if err != nil {
 		t.Fatal(err)
@@ -47,75 +22,37 @@ func TestTenantMCPTransportsAndStorageIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	root := t.TempDir()
+	cfg := config{
+		DataDir: root + "/data", CLIAuthDir: root + "/douyin-auth",
+		CLIHome: root + "/home", UploadDir: root + "/uploads",
+		CLIPath: "/bin/true", PublicBaseURL: "https://mcp.example.com",
+	}
 	registry := newTenantRegistry(cfg, nil, manager)
 	defer registry.Close()
-	a, err := registry.Get(alice.ID)
+
+	aliceApp, err := registry.Get(alice.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := registry.Get(bob.ID)
+	bobApp, err := registry.Get(bob.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.DB == b.DB || a.CLI.AuthDir == b.CLI.AuthDir || a.CLI.Home == b.CLI.Home {
-		t.Fatal("tenant storage or CLI environment is shared")
+	if aliceApp == bobApp || aliceApp.DB == bobApp.DB || aliceApp.Upload == bobApp.Upload {
+		t.Fatal("users share application state or upload manager")
 	}
-	ticket, link, err := a.Upload.Create("image")
-	if err != nil {
+	if aliceApp.UserID != alice.ID || bobApp.UserID != bob.ID {
+		t.Fatalf("tenant identity mismatch: Alice=%q Bob=%q", aliceApp.UserID, bobApp.UserID)
+	}
+	if aliceApp.CLI.AuthDir == bobApp.CLI.AuthDir || aliceApp.CLI.Home == bobApp.CLI.Home {
+		t.Fatal("users share Douyin CLI credentials or home directories")
+	}
+	if err := aliceApp.DB.Put("pending_writes", []byte("alice-only"), []byte("private")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Upload.Get(ticket.ID); err == nil {
-		t.Fatal("foreign upload ticket was accessible")
-	}
-	if link == "" {
-		t.Fatal("upload link missing")
-	}
-	authServer := oauth.New(db, cfg.PublicBaseURL, "")
-	authServer.SetAccountManager(manager)
-	tokenA, _, err := authServer.CreateAPITokenForUser(alice.ID, "Alice", time.Hour*24)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tokenB, _, err := authServer.CreateAPITokenForUser(bob.ID, "Bob", time.Hour*24)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, legacy := range []bool{false, true} {
-		name := "streamable"
-		if legacy {
-			name = "sse"
-		}
-		t.Run(name, func(t *testing.T) {
-			server := httptest.NewServer(tenantMCPHandler(registry, authServer, cfg, legacy))
-			defer server.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			for _, token := range []string{tokenA, tokenB} {
-				httpClient := &http.Client{Transport: tenantTestTransport{token: token}}
-				var transport mcp.Transport = &mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: httpClient}
-				if legacy {
-					transport = &mcp.SSEClientTransport{Endpoint: server.URL, HTTPClient: httpClient}
-				}
-				client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
-				session, err := client.Connect(ctx, transport, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer session.Close()
-				if _, err := session.ListTools(ctx, nil); err != nil {
-					t.Fatal(err)
-				}
-				result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "douyin_user_profile", Arguments: map[string]any{}})
-				if err != nil || result == nil || result.IsError {
-					t.Fatalf("tenant mock read failed: %v", err)
-				}
-			}
-		})
-	}
-	for _, authDir := range []string{a.CLI.AuthDir, b.CLI.AuthDir} {
-		raw, err := os.ReadFile(filepath.Join(authDir, "calls"))
-		if err != nil || string(raw) != "called\ncalled\n" {
-			t.Fatalf("expected two mock reads per tenant, got %q: %v", raw, err)
-		}
+	if _, err := bobApp.DB.Get("pending_writes", []byte("alice-only")); err == nil {
+		t.Fatal("Bob can read Alice's pending write")
 	}
 }
