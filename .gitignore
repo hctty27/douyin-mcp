@@ -23,3 +23,5 @@ vendor-cli/
 /frontend/node_modules/
 /internal/webui/web/*
 !/internal/webui/web/README.txt
+
+/internal/mcpserver/portal/web/
