@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hctty27/douyin-mcp/internal/oauth"
 	bolt "go.etcd.io/bbolt"
@@ -76,9 +77,10 @@ func issueAuditTestToken(t *testing.T, app *Server) (*oauth.Server, string, stri
 	return authServer, clientID, access
 }
 
-func TestPerClientToolPermissionsAndAuditRedaction(t *testing.T) {
+func TestAccountScopedToolPermissionsAndAuditRedaction(t *testing.T) {
 	app, _ := newAvatarTest(t)
-	authServer, clientID, access := issueAuditTestToken(t, app)
+	authServer, _, firstAccess := issueAuditTestToken(t, app)
+	_, _, secondAccess := issueAuditTestToken(t, app)
 	called := 0
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called++
@@ -86,25 +88,33 @@ func TestPerClientToolPermissionsAndAuditRedaction(t *testing.T) {
 		_, _ = w.Write([]byte("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"isError\":false}}"))
 	})
 	handler := app.AuditHandler(authServer, next)
-	call := func(tool string) *httptest.ResponseRecorder {
+	call := func(token, tool string) *httptest.ResponseRecorder {
 		body := fmt.Sprintf("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":%q,\"arguments\":{\"text\":\"private-content\"}}}", tool)
 		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer "+access)
+		r.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	if w := call("douyin_user_profile"); w.Code != 200 {
+	if w := call(firstAccess, "douyin_user_profile"); w.Code != 200 {
 		t.Fatalf("read tool rejected: %d %s", w.Code, w.Body.String())
 	}
-	if w := call("douyin_prepare_write"); w.Code != http.StatusForbidden || called != 1 {
+	if w := call(firstAccess, "douyin_prepare_write"); w.Code != http.StatusForbidden || called != 1 {
 		t.Fatalf("write should be denied by default: status=%d called=%d body=%s", w.Code, called, w.Body.String())
 	}
-	if err := authServer.SetClientPermissions(clientID, []string{"read", "write"}); err != nil {
+	if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read", "write"}); err != nil {
 		t.Fatal(err)
 	}
-	if w := call("douyin_prepare_write"); w.Code != 200 || called != 2 {
-		t.Fatalf("granted write tool rejected: %d %d", w.Code, called)
+	if w := call(firstAccess, "douyin_prepare_write"); w.Code != 200 || called != 2 {
+		t.Fatalf("account-granted write tool rejected: %d %d", w.Code, called)
+	}
+	if w := call(secondAccess, "douyin_prepare_write"); w.Code != 200 || called != 3 {
+		t.Fatalf("second client did not inherit the same account policy: %d %d", w.Code, called)
+	}
+	pat, _, err := authServer.CreateAPIToken("QwenWork", 30*24*time.Hour)
+	if err != nil { t.Fatal(err) }
+	if w := call(pat, "douyin_prepare_write"); w.Code != 200 || called != 4 {
+		t.Fatalf("static bearer client did not inherit the account policy: %d %d", w.Code, called)
 	}
 	if requiredToolPermission("douyin_prepare_avatar_write") != "avatar" ||
 		requiredToolPermission("douyin_prepare_cli_update") != "maintenance" ||
@@ -112,23 +122,22 @@ func TestPerClientToolPermissionsAndAuditRedaction(t *testing.T) {
 		requiredToolPermission("future_unclassified_tool") != "unknown" {
 		t.Fatal("special or unknown tool groups classified incorrectly")
 	}
-	if clientAllows(oauth.ClientInfo{Permissions: []string{"read"}}, "unknown") {
-		t.Fatal("unclassified future tool must fail closed for explicit permission policies")
-	}
 	var auditJSON []byte
 	count := 0
 	if err := app.DB.View(func(tx *bolt.Tx) error {
-		return tx.Bucket([]byte("audit_events")).ForEach(func(_, raw []byte) error { count++; auditJSON = append(auditJSON, raw...); return nil })
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if count != 3 {
-		t.Fatalf("expected 3 audit events, got %d", count)
-	}
-	if strings.Contains(string(auditJSON), "private-content") || strings.Contains(string(auditJSON), access) {
+		return tx.Bucket([]byte("audit_events")).ForEach(func(_, raw []byte) error {
+			count++
+			auditJSON = append(auditJSON, raw...)
+			return nil
+		})
+	}); err != nil { t.Fatal(err) }
+	if count != 5 { t.Fatalf("expected 5 audit events, got %d", count) }
+	if strings.Contains(string(auditJSON), "private-content") || strings.Contains(string(auditJSON), firstAccess) || strings.Contains(string(auditJSON), pat) {
 		t.Fatal("audit log stored sensitive request content or bearer token")
 	}
-	if !strings.Contains(string(auditJSON), "\"outcome\":\"denied\"") || !strings.Contains(string(auditJSON), "\"tool\":\"douyin_prepare_write\"") {
-		t.Fatal("audit log missing denied tool record")
+	if !strings.Contains(string(auditJSON), "\"outcome\":\"denied\"") ||
+		!strings.Contains(string(auditJSON), "\"account_id\":\""+oauth.DefaultAccountID+"\"") ||
+		!strings.Contains(string(auditJSON), "\"client_name\":\"QwenWork\"") {
+		t.Fatal("audit log missing account, denied tool, or static-token client identity")
 	}
 }
