@@ -18,7 +18,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-func issueAuditTestToken(t *testing.T, app *Server) (*oauth.Server, string, string) {
+func issueAuditTestToken(t *testing.T, app *Server, delegated ...bool) (*oauth.Server, string, string) {
 	t.Helper()
 	authServer := oauth.New(app.DB, app.BaseURL, app.OwnerPassword)
 	mux := http.NewServeMux()
@@ -62,6 +62,9 @@ func issueAuditTestToken(t *testing.T, app *Server) (*oauth.Server, string, stri
 		t.Fatal("OAuth form fields missing")
 	}
 	form := url.Values{"request_id": {requestID[1]}, "csrf": {csrf[1]}, "password": {app.OwnerPassword}, "decision": {"approve"}}
+	if len(delegated) > 0 && delegated[0] {
+		form.Set("approval_model", "client-v1")
+	}
 	approveReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
 	approveReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	approveReq.Header.Set("Origin", app.BaseURL)
