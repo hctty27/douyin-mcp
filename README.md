@@ -99,7 +99,7 @@ The deployment script pulls the verified wrapper before changing anything, downl
 
     bash deploy/deploy-image.sh --rollback
 
-Do not use docker compose up --build for routine releases. CLI upgrades must be prepared in GitHub (pin version and checksum, test and tag) rather than run the legacy host-side deploy/update-cli.sh. A container rollback is not a database rollback; keep a verified data backup before migrations. It does not revert real Douyin operations. The scripts do not run any business calls. Set DOUYIN_MCP_VERIFY_URL to the correct HTTPS health endpoint for another deployment.
+Do not use docker compose up --build for routine releases. CLI upgrades must be prepared in GitHub: update the single version/checksum pin in the Dockerfile cli-pin stage, adapt MCP code as needed, test and tag a new MCP release. Compose does not override the pin. The published wrapper records the exact pin in image labels; assembly consumes those labels, not the latest official version. The legacy deploy/update-cli.sh refuses all standalone upgrades, and the existing MCP maintenance tool reports mcp_release_required instead of issuing an installation command. A container rollback is not a database rollback; keep a verified data backup before migrations. It does not revert real Douyin operations. The scripts do not run any business calls. Set DOUYIN_MCP_VERIFY_URL to the correct HTTPS health endpoint for another deployment.
 
 ## Official CLI distribution safeguard
 
