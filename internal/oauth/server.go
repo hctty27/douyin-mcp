@@ -67,22 +67,22 @@ type authRequest struct {
 }
 
 type authCode struct {
-	ClientConfirmation bool `json:"client_confirmation,omitempty"`
-	UserID      string    `json:"user_id,omitempty"`
-	ClientID    string    `json:"client_id"`
-	RedirectURI string    `json:"redirect_uri"`
-	Challenge   string    `json:"code_challenge"`
-	Scope       string    `json:"scope"`
-	ExpiresAt   time.Time `json:"expires_at"`
+	ClientConfirmation bool      `json:"client_confirmation,omitempty"`
+	UserID             string    `json:"user_id,omitempty"`
+	ClientID           string    `json:"client_id"`
+	RedirectURI        string    `json:"redirect_uri"`
+	Challenge          string    `json:"code_challenge"`
+	Scope              string    `json:"scope"`
+	ExpiresAt          time.Time `json:"expires_at"`
 }
 
 type tokenRecord struct {
-	ClientConfirmation bool `json:"client_confirmation,omitempty"`
-	ClientID  string    `json:"client_id"`
-	UserID    string    `json:"user_id"`
-	Scopes    []string  `json:"scopes"`
-	ExpiresAt time.Time `json:"expires_at"`
-	AccountID string    `json:"account_id,omitempty"`
+	ClientConfirmation bool      `json:"client_confirmation,omitempty"`
+	ClientID           string    `json:"client_id"`
+	UserID             string    `json:"user_id"`
+	Scopes             []string  `json:"scopes"`
+	ExpiresAt          time.Time `json:"expires_at"`
+	AccountID          string    `json:"account_id,omitempty"`
 }
 
 func New(db *store.Store, issuer, ownerPassword string) *Server {
