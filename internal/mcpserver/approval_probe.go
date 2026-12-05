@@ -11,14 +11,14 @@ type ApprovalProbeArgs struct {
 	TestForm bool `json:"test_form,omitempty" jsonschema:"Request a harmless native confirmation form. Only set true when the user explicitly requests an approval compatibility test."`
 }
 
-// The probe is intentionally side-effect free. Its output is diagnostic
-// evidence only, never an authorization credential or a trust decision.
+// The probe records only a local diagnostic audit event. It is intentionally
+// incapable of external business writes or changing account authorization.
 func (s *Server) registerApprovalProbe(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "douyin_approval_probe",
-		Title:       "Test native approval compatibility",
-		Description: "Diagnose this client's MCP protocol and declared form capability. With test_form=true, request a harmless native confirmation form. Never calls Douyin, modifies account data, or enables business writes. Do not treat the result as proof of human consent or trusted identity.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
+		Title:       "Test client confirmation (local diagnostic only)",
+		Description: "Only when the user requests a confirmation test, record a local diagnostic audit event. Use test_form=false (default) to test standard client confirmation. Optionally use test_form=true to also test MCP form elicitation. Never calls Douyin, modifies account data, or enables business writes. A successful tool call does not prove human consent.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: false, OpenWorldHint: boolPtr(false), DestructiveHint: boolPtr(false)},
 	}, s.approvalProbe)
 }
 
@@ -35,13 +35,18 @@ func (s *Server) approvalProbe(_ context.Context, req *mcp.CallToolRequest, a Ap
 		"business_write_enabled": false,
 		"external_write":         false,
 		"trust_verified":         false,
-		"status":                 "capability_report",
+		"status":                 "diagnostic_call_received",
 	}
 	if info != nil {
 		data["reported_client"] = info.Name
 		data["reported_version"] = info.Version
 	}
 	if !a.TestForm {
+		if len(req.Params.InputResponses) != 0 || req.Params.RequestState != "" {
+			return nil, nil, errors.New("unexpected diagnostic continuation")
+		}
+		s.recordAudit(auditEvent{Tool: "diagnostic.client_confirmation", Permission: "read", Outcome: "received", StatusCode: 200})
+		data["host_confirmation_verified"] = false
 		return nil, data, nil
 	}
 	if req.ProtocolVersion() != "2026-07-28" || !form {

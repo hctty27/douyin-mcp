@@ -115,8 +115,10 @@ The server requires authenticated OAuth, per-request MCP 2026-07-28 form capabil
 
 All authenticated users have access to every business tool group for their own Douyin account. There are no user or administrator tool-permission settings; existing legacy policy values do not affect native business access. Business writes still require verified native consent, and host maintenance remains administrator-only. Client-side limitations and legal agreement restrictions remain in effect.
 
-### Client approval compatibility check
+### Standard client confirmation check
 
-Call `douyin_approval_probe` without arguments to report the negotiated protocol and declared form support. With `{"test_form":true}`, the tool requests a harmless confirmation using the modern MRTR form interaction when supported. In ChatGPT, Gemini, Claude, QwenWork and Doubao Work, test accept, decline and cancel separately and record whether the user actually sees the form. A returned form response reports client behavior, not proof of a human click or verified host identity. The probe never runs the Douyin CLI, modifies account state or grants business-write access. Unsupported clients may still use read tools. Refresh tool discovery after deployment. No extra environment configuration is required.
+Use the existing `douyin_approval_probe` only when the user explicitly requests a compatibility test. With no arguments (or `test_form=false`), it records a local diagnostic event and advertises a non-read-only, non-destructive tool annotation so the host can present its normal confirmation UI. Check whether the actual client prompts before calling the tool. A successful call does not prove that a human approved it. With `test_form=true`, the same tool additionally checks MCP form elicitation when supported.
 
-OpenAI's MCP server documentation describes OpenAI-managed mTLS for host authentication; that authenticates the host but is not by itself evidence of per-operation human approval. A production adapter and actual host UI tests remain necessary. See https://developers.openai.com/plugins/build/mcp-server and https://developers.google.com/workspace/guides/mcp-elicitation .
+No new environment variables, provider-specific client registration, or permission settings are introduced. The diagnostic never calls Douyin or grants business-write access. Authentication, account isolation, parameter checks, and the existing fail-closed write gate remain in place until a trustworthy approval path is demonstrated. Do not treat tool annotations, a client name, or a successful diagnostic call as authorization.
+
+See https://developers.openai.com/plugins/reference and https://developers.openai.com/plugins/plan/tools for tool annotation semantics.
