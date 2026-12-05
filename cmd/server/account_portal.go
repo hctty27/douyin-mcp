@@ -23,7 +23,6 @@ type accountPortal struct {
 type accountPortalView struct {
 	Email, CreatedAt, DouyinStatus, DouyinExpiry, CSRF, BaseURL string
 	NewToken, NewTokenName                                      string
-
 	Clients                                                     []accountClientView
 	Tokens                                                      []accountTokenView
 }
@@ -40,7 +39,6 @@ func registerAccountPortal(mux *http.ServeMux, baseURL string, manager *accounts
 	p := &accountPortal{baseURL: strings.TrimRight(baseURL, "/"), accounts: manager, oauth: authServer, tenants: tenants}
 	mux.HandleFunc("GET /account", p.page)
 	mux.HandleFunc("POST /account/douyin-login", p.douyinLogin)
-
 	mux.HandleFunc("POST /account/tokens/create", p.createToken)
 	mux.HandleFunc("POST /account/tokens/revoke", p.revokeToken)
 	mux.HandleFunc("POST /account/clients/revoke", p.revokeClient)
