@@ -40,7 +40,9 @@ func (s *Server) registerMaintenance(server *mcp.Server, local *mcp.ToolAnnotati
 		if e = savePending(s.DB, code, p); e != nil {
 			return nil, nil, e
 		}
-		return nil, map[string]any{"status": "owner_approval_required", "summary": p.Summary, "confirmation_code": code, "approval_url": s.BaseURL + "/approve/" + code}, nil
+		data := map[string]any{"status": "owner_approval_required", "summary": p.Summary, "confirmation_code": code, "approval_url": s.BaseURL + "/approve/" + code}
+		// finalizePreparation locks accountMu, which is already held here.
+		return s.finalizePreparationLocked(ctx, nil, data, nil)
 	})
 }
 func (s *Server) maintenancePlan(ctx context.Context, p pendingWrite) (map[string]any, error) {
