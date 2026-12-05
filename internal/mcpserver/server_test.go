@@ -66,8 +66,8 @@ func TestMCPStreamableHTTPListsExpectedTools(t *testing.T) {
 	}
 	result, _ := listResponse["result"].(map[string]any)
 	tools, _ := result["tools"].([]any)
-	if len(tools) != 42 {
-		t.Fatalf("expected 42 tools, got %d", len(tools))
+	if len(tools) != 40 {
+		t.Fatalf("expected 40 tools, got %d", len(tools))
 	}
 	names := map[string]bool{}
 	for _, item := range tools {
@@ -83,7 +83,7 @@ func TestMCPStreamableHTTPListsExpectedTools(t *testing.T) {
 			continue
 		}
 		name, _ := tool["name"].(string)
-		if name == "execute_command" || name == "run_shell" || name == "douyin_cli" {
+		if name == "execute_command" || name == "run_shell" || name == "douyin_cli" || name == "douyin_self_update_check" || name == "douyin_prepare_cli_update" {
 			t.Errorf("generic command execution tool must never be exposed: %q", name)
 		}
 	}
@@ -92,7 +92,7 @@ func TestMCPStreamableHTTPListsExpectedTools(t *testing.T) {
 		"douyin_search_all", "douyin_search_vision", "douyin_comment_list",
 		"douyin_history_search", "douyin_create_video_upload_link",
 		"douyin_prepare_write", "douyin_confirm_write",
-		"douyin_avatar_biz_list", "douyin_avatar_profile_get", "douyin_avatar_voice_config", "douyin_avatar_voice_query", "douyin_high_code_avatar_get", "douyin_high_code_avatar_publish_status", "douyin_self_update_check", "douyin_prepare_avatar_write", "douyin_create_audio_upload_link", "douyin_create_zip_upload_link", "douyin_prepare_cli_update",
+		"douyin_avatar_biz_list", "douyin_avatar_profile_get", "douyin_avatar_voice_config", "douyin_avatar_voice_query", "douyin_high_code_avatar_get", "douyin_high_code_avatar_publish_status", "douyin_prepare_avatar_write", "douyin_create_audio_upload_link", "douyin_create_zip_upload_link",
 	} {
 		if !names[expected] {
 			t.Errorf("missing MCP tool %q", expected)

@@ -20,7 +20,6 @@ func (s *Server) registerAvatarQueries(server *mcp.Server, readOnly *mcp.ToolAnn
 		{"douyin_avatar_voice_query", "Get AI avatar voice status", "Read the account's saved voice and generation status. Do not synthesize a preview.", []string{"avatar", "voice", "query"}},
 		{"douyin_high_code_avatar_get", "Get custom avatar agent", "Read template and published code artifact information. Never treat an absent custom artifact as proof that no base avatar exists.", []string{"high-code-avatar", "get"}},
 		{"douyin_high_code_avatar_publish_status", "Get custom avatar deployment status", "Read the latest deployment status. Empty results are not proof of deployment or failure.", []string{"high-code-avatar", "publish", "status"}},
-		{"douyin_self_update_check", "Check official CLI update", "Compare the installed and latest official CLI versions. Never download or install an update.", []string{"self", "update", "--check"}},
 	}
 	for _, q := range queries {
 		q := q

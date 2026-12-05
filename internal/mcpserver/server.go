@@ -225,7 +225,7 @@ func (s *Server) HasPendingWrite(code string) bool {
 
 func (s *Server) Build() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "douyin-mcp", Version: "0.1.0"}, &mcp.ServerOptions{
-		Instructions: s.approvalDescription("Douyin account, own content, search, comments, history and publishing tools. Read-only tools can run directly. Every external write requires approval on a separate private browser page. Show the summary and approval_url, then ask the user to approve there. Never ask for the owner password in chat. After approval call douyin_confirm_write with the confirmation_code. Never invent IDs, never infer approval from a generic request, and never retry a write whose result is uncertain. Avatar and high-code-avatar operations use typed preparation tools and independent owner approval. Never accept a legal agreement without presenting the actual official agreement and explicit owner consent. Never infer deployment or delivery success. CLI version checks do not install updates.", "Read-only tools can run directly. Prepare a write, show its exact summary, then call douyin_confirm_write with the code and unchanged summary only after the client obtains user approval. The authenticated user has delegated confirmation to the OAuth client. No browser business approval is available. Never fabricate approval, invent IDs or retry uncertain writes. Legal agreements require explicit owner consent; CLI updates are administrator-only."),
+		Instructions: s.approvalDescription("Douyin account, own content, search, comments, history and publishing tools. Read-only tools can run directly. Every external write requires approval on a separate private browser page. Show the summary and approval_url, then ask the user to approve there. Never ask for the owner password in chat. After approval call douyin_confirm_write with the confirmation_code. Never invent IDs, never infer approval from a generic request, and never retry a write whose result is uncertain. Avatar and high-code-avatar operations use typed preparation tools and independent owner approval. Never accept a legal agreement without presenting the actual official agreement and explicit owner consent. Never infer deployment or delivery success. CLI is pinned by the server release. Do not request updates or treat update warnings as business failures.", "Read-only tools can run directly. Prepare a write, show its exact summary, then call douyin_confirm_write with the code and unchanged summary only after the client obtains user approval. The authenticated user has delegated confirmation to the OAuth client. No browser business approval is available. Never fabricate approval, invent IDs or retry uncertain writes. Legal agreements require explicit owner consent; CLI is pinned by the server release. Do not request updates or treat update warnings as business failures."),
 	})
 
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(true), IdempotentHint: true}
@@ -590,7 +590,6 @@ func (s *Server) Build() *mcp.Server {
 	s.registerApprovalProbe(server)
 	s.registerAvatarQueries(server, readOnly)
 	s.registerAvatarWrites(server, localAction)
-	s.registerMaintenance(server, localAction)
 
 	return server
 }
@@ -796,7 +795,7 @@ func (s *Server) executeClaimedWrite(ctx context.Context, pending pendingWrite) 
 	var result map[string]any
 	switch pending.Operation {
 	case "self.update":
-		result, err = s.maintenancePlan(ctx, pending)
+		return nil, nil, errors.New("CLI maintenance is disabled; deploy a tested server release")
 	case "auth.logout":
 		s.login = nil
 		if err = s.invalidatePending(); err != nil {
@@ -854,9 +853,6 @@ func (s *Server) executeClaimedWrite(ctx context.Context, pending pendingWrite) 
 	if err := savePending(s.DB, code, pending); err != nil {
 		return nil, nil, fmt.Errorf("operation may have completed but its result could not be persisted: %w; do not retry", err)
 	}
-	if pending.Operation == "self.update" {
-		return nil, result, nil
-	}
 	return nil, map[string]any{
 		"status":    "completed",
 		"operation": pending.Operation,
@@ -890,7 +886,10 @@ func claimPendingForUser(db *store.Store, code, userID string) (pendingWrite, er
 		if owner == "" {
 			owner = "owner"
 		}
-		if owner != userID || (userID != "owner" && pending.Operation == "self.update") {
+		if pending.Operation == "self.update" {
+			return errors.New("CLI maintenance is disabled")
+		}
+		if owner != userID {
 			return errors.New("operation does not belong to this account or is administrator-only")
 		}
 		if time.Now().After(pending.ExpiresAt) {

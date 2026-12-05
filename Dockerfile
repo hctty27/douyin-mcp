@@ -64,5 +64,5 @@ CMD ["serve"]
 
 # Local build only: the official CLI is never included in the published wrapper.
 FROM wrapper AS runtime
-COPY --from=douyin-cli --chown=10001:10001 /out/douyin-open-cli.bin /usr/local/bin/douyin-open-cli
-COPY --from=douyin-cli --chown=10001:10001 /out/skills/douyin-open-cli /opt/douyin-open-cli/skills/douyin-open-cli
+COPY --from=douyin-cli --chown=0:0 --chmod=0555 /out/douyin-open-cli.bin /usr/local/bin/douyin-open-cli
+COPY --from=douyin-cli --chown=0:0 /out/skills/douyin-open-cli /opt/douyin-open-cli/skills/douyin-open-cli

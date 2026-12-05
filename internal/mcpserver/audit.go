@@ -39,8 +39,6 @@ func requiredToolPermission(name string) string {
 		name == "douyin_prepare_avatar_write",
 		name == "douyin_create_audio_upload_link", name == "douyin_create_zip_upload_link":
 		return "avatar"
-	case name == "douyin_prepare_cli_update":
-		return "maintenance"
 	case name == "douyin_prepare_write",
 		name == "douyin_prepare_video_upload", name == "douyin_prepare_image_upload",
 		name == "douyin_create_video_upload_link", name == "douyin_create_image_upload_link":
@@ -56,8 +54,7 @@ func requiredToolPermission(name string) string {
 		name == "douyin_search_users", name == "douyin_search_vision",
 		name == "douyin_comment_list", name == "douyin_comment_reply_list",
 		name == "douyin_history_video", name == "douyin_history_live",
-		name == "douyin_history_comment", name == "douyin_history_search",
-		name == "douyin_self_update_check":
+		name == "douyin_history_comment", name == "douyin_history_search":
 		return "read"
 	default:
 		// Fail closed for tools added in a future release until their group
@@ -150,8 +147,6 @@ func (s *Server) permissionForCall(call auditCall) string {
 
 func operationPermission(operation string) string {
 	switch operation {
-	case "self.update":
-		return "maintenance"
 	case "auth.logout", "comment.create", "comment.reply", "video.upload", "video.upload-image", "video.publish":
 		return "write"
 	case "avatar.create", "avatar.profile.update", "avatar.biz.activate", "avatar.biz.close", "avatar.biz.runtime.update", "avatar.voice.preview", "avatar.voice.create", "avatar.comment.create", "avatar.message.send", "high-code-avatar.code.upload", "high-code-avatar.publish.start", "avatar.agreement.confirm":

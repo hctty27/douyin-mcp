@@ -133,7 +133,9 @@ func TestAccountScopedToolPermissionsAndAuditRedaction(t *testing.T) {
 		t.Fatalf("static bearer client did not inherit the account policy: %d %d", w.Code, called)
 	}
 	if requiredToolPermission("douyin_prepare_avatar_write") != "avatar" ||
-		requiredToolPermission("douyin_prepare_cli_update") != "maintenance" ||
+		requiredToolPermission("douyin_prepare_cli_update") != "unknown" ||
+		requiredToolPermission("douyin_self_update_check") != "unknown" ||
+		operationPermission("self.update") != "unknown" ||
 		requiredToolPermission("douyin_create_audio_upload_link") != "avatar" ||
 		requiredToolPermission("future_unclassified_tool") != "unknown" {
 		t.Fatal("special or unknown tool groups classified incorrectly")
@@ -176,7 +178,6 @@ func TestConfirmationUsesActualOperationPermission(t *testing.T) {
 	}{
 		{"comment.create", "write"},
 		{"avatar.profile.update", "avatar"},
-		{"self.update", "maintenance"},
 	} {
 		code, err := confirmationCode()
 		if err != nil {
@@ -206,7 +207,7 @@ func TestConfirmationUsesActualOperationPermission(t *testing.T) {
 			t.Fatalf("enabled %s operation rejected: %d", tc.operation, status)
 		}
 	}
-	if called != 3 {
+	if called != 2 {
 		t.Fatalf("unexpected dispatch count: %d", called)
 	}
 }

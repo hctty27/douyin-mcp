@@ -52,6 +52,9 @@ func (r *Runner) Run(ctx context.Context, timeout time.Duration, args ...string)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if len(args) > 0 && args[0] == "self" {
+		return nil, errors.New("CLI maintenance is disabled; deploy a tested server release")
+	}
 	if r.Binary == "" {
 		return nil, errors.New("Douyin CLI binary is not configured")
 	}
@@ -69,11 +72,7 @@ func (r *Runner) Run(ctx context.Context, timeout time.Duration, args ...string)
 	}
 
 	cmdArgs := append([]string(nil), args...)
-	// The official self update --check command already emits JSON and does
-	// not accept --output. Never use this exception for installing updates.
-	if !(len(args) == 3 && args[0] == "self" && args[1] == "update" && args[2] == "--check") {
-		cmdArgs = append(cmdArgs, "--output", "json")
-	}
+	cmdArgs = append(cmdArgs, "--output", "json")
 	cmd := exec.CommandContext(runCtx, r.Binary, cmdArgs...)
 	cmd.Env = []string{
 		"PATH=/usr/local/bin:/usr/bin:/bin",
@@ -113,6 +112,9 @@ func (r *Runner) Run(ctx context.Context, timeout time.Duration, args ...string)
 		return result, fmt.Errorf("Douyin CLI: %s", message)
 	}
 	if ok, exists := result["ok"].(bool); exists && !ok {
+		if message := cliErrorMessage(result); message != "" {
+			return result, fmt.Errorf("Douyin CLI: %s", message)
+		}
 		return result, errors.New("Douyin CLI reported a failed operation")
 	}
 	if raw == "" {
@@ -122,6 +124,14 @@ func (r *Runner) Run(ctx context.Context, timeout time.Duration, args ...string)
 }
 
 func cliErrorMessage(result map[string]any) string {
+	// Prefer the final structured business error over unrelated stderr warnings.
+	if detail, ok := result["error"].(map[string]any); ok {
+		code, _ := detail["code"].(string)
+		message, _ := detail["message"].(string)
+		if code != "" || message != "" {
+			return safeText(strings.TrimSpace(code+" "+message), 500)
+		}
+	}
 	for _, key := range []string{"err_msg", "error", "message"} {
 		if value, ok := result[key].(string); ok && value != "" {
 			return safeText(value, 500)

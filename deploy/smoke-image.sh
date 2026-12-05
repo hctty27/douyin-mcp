@@ -20,6 +20,7 @@ docker run -d --name "$name" --network none --read-only --cap-drop ALL \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
   --mount "type=bind,source=$tmp/owner_password,target=/run/secrets/owner_password,readonly" \
   "$image"
+docker exec "$name" /bin/sh -c 'test "$(stat -c "%u:%g:%a" /usr/local/bin/douyin-open-cli)" = "0:0:555" && test ! -w /usr/local/bin/douyin-open-cli && test ! -w /opt/douyin-open-cli/skills/douyin-open-cli'
 for i in $(seq 1 20); do
   if docker exec "$name" /usr/local/bin/douyin-mcp healthcheck; then
     echo "Isolated image health check passed"
