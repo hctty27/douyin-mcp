@@ -47,7 +47,7 @@ func TestAuthenticatedMCPTransports(t *testing.T) {
 	}
 	defer session.Close()
 	list, err := session.ListTools(ctx, nil)
-	if err != nil || list == nil || len(list.Tools) != 41 {
+	if err != nil || list == nil || len(list.Tools) != 42 {
 		t.Fatalf("tool discovery failed: %v", err)
 	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "douyin_user_profile", Arguments: map[string]any{}})
