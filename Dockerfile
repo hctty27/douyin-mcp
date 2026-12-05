@@ -2,8 +2,8 @@
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS cli-pin
 # Release-owned dependency pin: change only in a tested source revision.
-ENV DOUYIN_CLI_VERSION=1.0.7 \
-    DOUYIN_CLI_SHA256=b57007fe99b2fb135919bda5f2f340156afb970abde7e4885a0657a541ac7bc1
+ENV DOUYIN_CLI_VERSION=1.0.12 \
+    DOUYIN_CLI_SHA256=a8b0ab5a509578f9fcf4fa7539afb4931a71bdec45dd77859fd4316bb6ca7cf1
 
 FROM cli-pin AS douyin-cli
 RUN apt-get update \

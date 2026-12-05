@@ -39,6 +39,9 @@ func (s *Server) clientConfirmWrite(ctx context.Context, req *mcp.CallToolReques
 		p.Summary != a.Summary {
 		return nil, nil, errors.New("invalid, expired, foreign or changed prepared operation")
 	}
+	if err := s.requireOperation(p.Operation); err != nil {
+		return nil, nil, err
+	}
 	if p.Operation == "avatar.agreement.confirm" {
 		return nil, nil, errors.New("legal agreement approval is not supported")
 	}
