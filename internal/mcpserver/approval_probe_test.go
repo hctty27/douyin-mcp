@@ -50,6 +50,37 @@ func TestApprovalProbeDoesNotEnableWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer session.Close()
+			list, err := session.ListTools(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, tool := range list.Tools {
+				if tool.Name == "douyin_approval_probe" {
+					found = true
+					if tool.Annotations == nil || tool.Annotations.ReadOnlyHint {
+						t.Fatal("local diagnostic must advertise the standard write-tool confirmation hint")
+					}
+				}
+			}
+			if !found {
+				t.Fatal("missing diagnostic tool")
+			}
+			probe, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "douyin_approval_probe", Arguments: map[string]any{}})
+			if err != nil || probe == nil || probe.IsError {
+				t.Fatalf("standard diagnostic failed: %v, %v", probe, err)
+			}
+			probeRaw, err := json.Marshal(probe.StructuredContent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var probeData map[string]any
+			if err := json.Unmarshal(probeRaw, &probeData); err != nil {
+				t.Fatal(err)
+			}
+			if probeData["status"] != "diagnostic_call_received" || probeData["host_confirmation_verified"] != false || probeData["business_write_enabled"] != false || prompts != 0 {
+				t.Fatalf("unexpected standard confirmation diagnostic: %v, prompts=%d", probeData, prompts)
+			}
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "douyin_approval_probe", Arguments: map[string]any{"test_form": true}})
 			if err != nil || result == nil || result.IsError {
 				t.Fatalf("probe failed: %v, %v", result, err)
