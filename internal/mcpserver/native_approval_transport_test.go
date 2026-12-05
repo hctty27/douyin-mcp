@@ -19,9 +19,9 @@ import (
 // consent, nor does this test validate a third-party AI host.
 func TestNativeApprovalTransportProbe(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		action string
-		confirmed bool
+		name           string
+		action         string
+		confirmed      bool
 		wantExecutions int32
 	}{
 		{name: "accept", action: "accept", confirmed: true, wantExecutions: 1},
