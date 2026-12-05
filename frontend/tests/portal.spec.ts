@@ -24,7 +24,7 @@ test('explicit approval form and OAuth form retain security fields',async({page}
  await expect(page.getByRole('button',{name:'确认此操作'})).toBeVisible()
  await page.goto('/oauth/authorize')
  await expect(page.locator('input[name="user_csrf"]')).toHaveValue('user-test')
- await expect(page.getByRole('button',{name:'授权此连接'})).toBeVisible()
+ await expect(page.getByRole('button',{name:'授权并信任客户端审批'})).toBeVisible()
 })
 test('QR only polls on explicit click and hides QR on success',async({page})=>{
  let calls=0
