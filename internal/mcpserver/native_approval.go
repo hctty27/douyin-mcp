@@ -6,7 +6,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/hctty27/douyin-mcp/internal/oauth"
 	"github.com/hctty27/douyin-mcp/internal/store"
 	bolt "go.etcd.io/bbolt"
 )
@@ -116,22 +115,9 @@ func resolveNativeApproval(db *store.Store, code, userID, clientID, challenge, a
 	return p.pendingWrite, nil
 }
 
-func nativePolicyAllows(tx *bolt.Tx, userID, operation string) error {
-	if userID != "owner" && operation == "self.update" {
-		return errors.New("administrator-only operation")
-	}
-	accountID := userID
-	if userID == "owner" {
-		accountID = oauth.DefaultAccountID
-	}
-	b := tx.Bucket([]byte("account_policies"))
-	if b == nil {
-		return errors.New("account policy storage unavailable")
-	}
-	var policy oauth.AccountPolicy
-	raw := b.Get([]byte(accountID))
-	if raw == nil || json.Unmarshal(raw, &policy) != nil || !accountAllows(policy, operationPermission(operation)) {
-		return errors.New("account permission denied")
+func nativePolicyAllows(_ *bolt.Tx, userID, operation string) error {
+	if !fixedToolAccess(userID, operationPermission(operation)) {
+		return errors.New("operation not available for this account")
 	}
 	return nil
 }
