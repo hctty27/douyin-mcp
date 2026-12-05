@@ -37,8 +37,12 @@ type AvatarWriteArgs struct {
 }
 
 func (s *Server) registerAvatarWrites(server *mcp.Server, local *mcp.ToolAnnotations) {
-	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_avatar_write", Title: "Prepare avatar operation for owner approval", Description: "Prepare exact avatar changes, voice preview, replies, AI chat messages or custom code upload/publish. No external writes until the owner approves the browser page and douyin_confirm_write is called. For agreement confirm, use the prior creation result and show its actual official agreement URL. Never accept on behalf of the owner. For audio use only recordings with the speaker's consent. Code packages must be reviewed by the owner; never include API keys.", Annotations: local}, func(ctx context.Context, _ *mcp.CallToolRequest, a AvatarWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
-		return s.prepareAvatarWrite(a)
+	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_avatar_write", Title: "Prepare avatar operation for owner approval", Description: s.approvalDescription("Prepare exact avatar changes, voice preview, replies, AI chat messages or custom code upload/publish. No external writes until the owner approves the browser page and douyin_confirm_write is called. For agreement confirm, use the prior creation result and show its actual official agreement URL. Never accept on behalf of the owner. For audio use only recordings with the speaker's consent. Code packages must be reviewed by the owner; never include API keys.", "Prepare avatar changes for native approval. Call douyin_confirm_write. Legal agreement confirmation is disabled until reliable native presentation is verified. Use only consented audio and reviewed code; no API keys."), Annotations: local}, func(ctx context.Context, _ *mcp.CallToolRequest, a AvatarWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
+		if s.nativeOnly && a.Operation == "avatar.agreement.confirm" {
+			return nil, nil, errors.New("native legal agreement approval is not verified")
+		}
+		r, d, e := s.prepareAvatarWrite(a)
+		return s.finalizePreparation(ctx, r, d, e)
 	})
 	for _, k := range []string{"audio", "zip"} {
 		kind := k
