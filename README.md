@@ -9,8 +9,8 @@ A self-hosted multi-user remote MCP server. Each registered email account owns a
 - **Every email user has an isolated Douyin account workspace:** a separate official CLI auth directory, CLI home directory, state database, upload directory, pending approvals and audit history.
 - OAuth Dynamic Client Registration identifies the AI application, while each OAuth authorization grant, access token and refresh token is bound to the specific signed-in user.
 - Static Bearer Tokens are also user-scoped. A user can list and revoke only their own tokens and AI client connections.
-- Every user has an independent permission policy. Read-only is the default. Users may enable write and AI-avatar groups; CLI maintenance is restricted to the administrator workspace.
-- Every external write still requires a separate one-time browser approval. The approval page requires the same email account that owns the pending operation.
+- All users have access to the business tool groups for their own account. CLI maintenance is restricted to the administrator workspace.
+- Business write confirmation is delegated to trusted OAuth clients with explicit user consent at connection time.
 - The legacy `/admin` console remains the platform-owner console. It is separate from ordinary email user accounts.
 
 The email address is not verified. Users do not need mailbox access to register, but a mistyped address cannot be recovered through email. The first version does not include password reset or email change; users must retain their password. Registration and login have server-wide rate limits; additional edge abuse controls are recommended for public deployment.
@@ -28,14 +28,14 @@ The server implements Streamable HTTP and OAuth discovery. Actual compatibility 
 - QwenWork: its official connector supports Streamable HTTP and custom Authorization headers. Create a Bearer Token in /account (or /admin for the legacy owner) and configure Authorization: Bearer YOUR_TOKEN.
 - Doubao Work and other clients: use `/mcp` with a user-scoped Bearer Token only if that product/version supports remote MCP and custom Authorization headers. Actual client interoperability must be validated separately.
 
-## Account permission groups
+## Internal tool classifications
 
 - read: account status, profile, works, search, comments/history queries
 - write: comments, replies, video/image upload and publishing workflows
 - avatar: AI avatar, high-code avatar and related upload workflows
 - maintenance: official CLI version maintenance (administrator-only)
 
-Unknown tools fail closed. Enabling a permission group does not bypass per-operation browser approval for business writes. User permission policies are keyed by the internal user ID, not by the AI client.
+Unknown tools fail closed. These internal classifications are not user-configurable. The OAuth grant and immutable operation checks still apply.
 
 ## First-time setup
 
@@ -43,7 +43,7 @@ Unknown tools fail closed. Enabling a permission group does not bypass per-opera
 2. Create the platform-owner secret locally: mkdir -p secrets && openssl rand -hex 32 > secrets/owner_password && chmod 600 secrets/owner_password.
 3. Ensure the external Docker network my-network exists.
 4. Build and start: docker compose up -d --build.
-5. Open `/register`, create an email account, then open `/account` to connect that user's own Douyin account and configure permissions.
+5. Open `/register`, create an email account, then open `/account` to connect that user's own Douyin account and authorize a trusted AI connection.
 
 Never commit .env, secrets/owner_password, database files, Douyin login credentials, bearer tokens, or runtime uploads.
 
@@ -79,7 +79,7 @@ Existing production data is not automatically moved into a new email account. Le
 
 The Docker build runs gofmt, go test ./... and a static Linux AMD64 build. The official Douyin Open CLI is pinned to 1.0.7 and its SHA-256 is verified during image build.
 
-OAuth authorization responses include RFC 9207 issuer identification. Confirmation tools check the stored operation's permission group again before execution; disabling avatar or maintenance cannot be bypassed by the generic confirmation tool.
+OAuth authorization responses include RFC 9207 issuer identification. Confirmation tools recheck the stored operation and administrator-only maintenance restriction before execution.
 
 ## GitHub-first releases (GHCR)
 
@@ -105,20 +105,12 @@ Do not use docker compose up --build for routine releases. CLI upgrades must be 
 
 The official CLI archive is no longer tracked by new revisions. Docker builds download the pinned official artifact directly over HTTPS and verify its existing SHA-256 pin. The existing repository history still contains the initial archive; this change does not rewrite history. The GHCR release workflow publishes only the application-only wrapper, which has no official CLI files. On the deployment host, deploy/assemble-image.sh downloads the pinned archive directly from the official source, verifies it and creates the final local runtime image. Never push the assembled runtime image to GHCR.
 
-An approved write is also checked against the current account policy inside the atomic execution claim transaction. Policy changes do not cancel a write that has already been claimed. HTTP acknowledgements are recorded as accepted rather than confirmed business success.
+An immutable prepared write is checked against the current account and operation restrictions inside the atomic execution claim transaction. HTTP acknowledgements are recorded as accepted rather than confirmed business success.
 
-## Native-only approval (development)
+## Client-managed confirmation
 
-Business writes use native MCP form approval only; the production server has no mode-switch environment variable or manually maintained OAuth client ID list. The old browser approval route returns HTTP 410. Login and local media-transfer links are unchanged.
+Business writes use standard MCP write-tool annotations. The user explicitly delegates operation confirmation when authorizing a trusted OAuth client. Existing grants without this delegation and static API tokens cannot execute business writes. Reconnect once to authorize the new trust model. No provider-specific certificate, client allowlist, required Elicitation protocol version, new environment variable or per-tool permission setting is needed. The browser approval endpoint stays disabled (HTTP 410); QR login and local file upload remain separate flows.
 
-The server requires authenticated OAuth, per-request MCP 2026-07-28 form capability, independently verified host identity, immutable operation binding and atomic claim. A claimed capability, client name, redirect domain or API token alone cannot establish trusted host identity. The current development branch has no production host-verification adapter wired: external business writes fail closed until a verified transport/provider integration is available. Mock host tests do not prove human consent in real clients. Do not deploy until real-host support and platform restrictions have been validated. Legal agreement confirmation remains disabled pending verification.
+Prepare an operation, display its exact summary, then invoke `douyin_confirm_write` with the returned code and unchanged summary only after the host obtains user approval. The server checks the authenticated OAuth grant, tenant and client binding, expiry, immutable operation, administrator-only maintenance and atomic one-time execution. The server cannot independently prove a human click: a client with delegated authorization can invoke the write tool without displaying confirmation. Only connect trusted clients that enforce user approval; revoke authorization if the client is not trustworthy. This is not a verified approval attestation. Legal agreement confirmation remains disabled.
 
-All authenticated users have access to every business tool group for their own Douyin account. There are no user or administrator tool-permission settings; existing legacy policy values do not affect native business access. Business writes still require verified native consent, and host maintenance remains administrator-only. Client-side limitations and legal agreement restrictions remain in effect.
-
-### Standard client confirmation check
-
-Use the existing `douyin_approval_probe` only when the user explicitly requests a compatibility test. With no arguments (or `test_form=false`), it records a local diagnostic event and advertises a non-read-only, non-destructive tool annotation so the host can present its normal confirmation UI. Check whether the actual client prompts before calling the tool. A successful call does not prove that a human approved it. With `test_form=true`, the same tool additionally checks MCP form elicitation when supported.
-
-No new environment variables, provider-specific client registration, or permission settings are introduced. The diagnostic never calls Douyin or grants business-write access. Authentication, account isolation, parameter checks, and the existing fail-closed write gate remain in place until a trustworthy approval path is demonstrated. Do not treat tool annotations, a client name, or a successful diagnostic call as authorization.
-
-See https://developers.openai.com/plugins/reference and https://developers.openai.com/plugins/plan/tools for tool annotation semantics.
+The `douyin_approval_probe` remains available for harmless client compatibility testing. A successful diagnostic invocation does not prove human consent. Actual UI testing is necessary for each supported client. No real business writes are performed by automated tests.

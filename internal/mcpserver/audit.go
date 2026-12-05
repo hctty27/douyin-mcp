@@ -344,12 +344,12 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 			}
 		}
 		if s.nativeOnly {
-			trusted := info.AuthType == "oauth" && s.nativeHostVerifier != nil && s.nativeHostVerifier(r, info) && supportsNativeForm(raw)
+			trusted := info.AuthType == "oauth" && info.ClientConfirmation
 			for _, call := range calls {
 				if call.Tool == "douyin_confirm_write" || strings.HasPrefix(call.Tool, "douyin_prepare_") {
 					if !trusted {
 						s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: s.permissionForCall(call), Outcome: "denied", StatusCode: http.StatusForbidden})
-						http.Error(w, "Verified native approval host and form capability required", http.StatusForbidden)
+						http.Error(w, "Reconnect using OAuth and explicitly authorize client-managed confirmation; API tokens remain read-only for business writes", http.StatusForbidden)
 						return
 					}
 				}

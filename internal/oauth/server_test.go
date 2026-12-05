@@ -82,10 +82,11 @@ func TestOAuthAuthorizationCodePKCEFlow(t *testing.T) {
 	}
 
 	form := url.Values{
-		"request_id": {requestID[1]},
-		"csrf":       {csrf[1]},
-		"password":   {strings.Repeat("owner-password-", 3)},
-		"decision":   {"approve"},
+		"request_id":     {requestID[1]},
+		"csrf":           {csrf[1]},
+		"password":       {strings.Repeat("owner-password-", 3)},
+		"decision":       {"approve"},
+		"approval_model": {"client-v1"},
 	}
 	for _, origin := range []string{"null", "https://evil.example", ""} {
 		badReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
@@ -142,6 +143,10 @@ func TestOAuthAuthorizationCodePKCEFlow(t *testing.T) {
 		t.Fatalf("access token verification failed: %v", err)
 	}
 
+	if client, err := server.ClientForAccessToken(accessToken); err != nil || !client.ClientConfirmation {
+		t.Fatalf("delegation missing from OAuth token: %v", err)
+	}
+
 	refreshForm := url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {refreshToken}}
 	refreshReq := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(refreshForm.Encode()))
 	refreshReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -165,6 +170,9 @@ func TestOAuthAuthorizationCodePKCEFlow(t *testing.T) {
 	mux.ServeHTTP(replayRec, replayReq)
 	if replayRec.Code != http.StatusBadRequest {
 		t.Fatalf("old refresh token replay was accepted: %d", replayRec.Code)
+	}
+	if client, err := server.ClientForAccessToken(newAccess); err != nil || !client.ClientConfirmation {
+		t.Fatalf("delegation missing from refreshed OAuth token: %v", err)
 	}
 	if _, err := server.VerifyBearerToken(context.Background(), newAccess, httptest.NewRequest(http.MethodPost, "/mcp", nil)); err != nil {
 		t.Fatalf("rotated access token rejected: %v", err)

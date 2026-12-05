@@ -67,7 +67,7 @@ func TestAvatarApprovedWriteAndReplay(t *testing.T) {
 		t.Fatal(e)
 	}
 	code := p["confirmation_code"].(string)
-	if _, _, e = s.confirmWrite(context.Background(), ConfirmWriteArgs{code}); e == nil {
+	if _, _, e = s.confirmWrite(context.Background(), ConfirmWriteArgs{ConfirmationCode: code}); e == nil {
 		t.Fatal("unapproved operation executed")
 	}
 	if _, e = os.Stat(marker); !os.IsNotExist(e) {
@@ -80,7 +80,7 @@ func TestAvatarApprovedWriteAndReplay(t *testing.T) {
 	if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read", "avatar"}); err != nil {
 		t.Fatal(err)
 	}
-	_, result, e := s.confirmWrite(context.Background(), ConfirmWriteArgs{code})
+	_, result, e := s.confirmWrite(context.Background(), ConfirmWriteArgs{ConfirmationCode: code})
 	if e != nil || result["status"] != "completed" {
 		t.Fatalf("mock execution failed: %v %v", e, result)
 	}
@@ -91,7 +91,7 @@ func TestAvatarApprovedWriteAndReplay(t *testing.T) {
 	if string(raw) != "avatar\nprofile\nupdate\n--profile=test --debug-unsafe\n--yes\n--output\njson\n" {
 		t.Fatalf("unexpected argv: %q", raw)
 	}
-	if _, _, e = s.confirmWrite(context.Background(), ConfirmWriteArgs{code}); e == nil {
+	if _, _, e = s.confirmWrite(context.Background(), ConfirmWriteArgs{ConfirmationCode: code}); e == nil {
 		t.Fatal("replayed write")
 	}
 }
@@ -120,7 +120,7 @@ func TestAvatarAgreementAndSessionBoundReceipts(t *testing.T) {
 	if _, _, e = s.prepareAvatarWrite(a); e == nil {
 		t.Fatal("old account receipt reused")
 	}
-	if _, _, e = s.confirmWrite(context.Background(), ConfirmWriteArgs{c}); e == nil {
+	if _, _, e = s.confirmWrite(context.Background(), ConfirmWriteArgs{ConfirmationCode: c}); e == nil {
 		t.Fatal("old approval reused")
 	}
 }
