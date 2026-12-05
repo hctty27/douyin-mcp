@@ -67,6 +67,7 @@ type authRequest struct {
 }
 
 type authCode struct {
+	ClientConfirmation bool `json:"client_confirmation,omitempty"`
 	UserID      string    `json:"user_id,omitempty"`
 	ClientID    string    `json:"client_id"`
 	RedirectURI string    `json:"redirect_uri"`
@@ -76,6 +77,7 @@ type authCode struct {
 }
 
 type tokenRecord struct {
+	ClientConfirmation bool `json:"client_confirmation,omitempty"`
 	ClientID  string    `json:"client_id"`
 	UserID    string    `json:"user_id"`
 	Scopes    []string  `json:"scopes"`
@@ -411,6 +413,7 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	record := authCode{
+		ClientConfirmation: r.FormValue("approval_model") == "client-v1",
 		UserID: request.UserID, ClientID: request.ClientID, RedirectURI: request.RedirectURI,
 		Challenge: request.Challenge, Scope: request.Scope,
 		ExpiresAt: time.Now().Add(codeLifetime),
@@ -525,7 +528,7 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, registered
 		return
 	}
 
-	s.issueTokens(w, registered.ID, record.Scope, record.UserID)
+	s.issueTokens(w, registered.ID, record.Scope, record.UserID, record.ClientConfirmation)
 }
 
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request, registered client) {
@@ -581,7 +584,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, registered clie
 	})
 }
 
-func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope, userID string) {
+func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope, userID string, clientConfirmation bool) {
 	access, err := randomToken(32)
 	if err != nil {
 		http.Error(w, "unable to issue token", http.StatusInternalServerError)
@@ -601,10 +604,12 @@ func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope, userID stri
 		accountID = DefaultAccountID
 	}
 	accessRecord := tokenRecord{
+		ClientConfirmation: clientConfirmation,
 		ClientID: clientID, UserID: userID, AccountID: accountID, Scopes: strings.Fields(scope),
 		ExpiresAt: now.Add(tokenLifetime),
 	}
 	refreshRecord := tokenRecord{
+		ClientConfirmation: clientConfirmation,
 		ClientID: clientID, UserID: userID, AccountID: accountID,
 		Scopes: strings.Fields(scope), ExpiresAt: now.Add(refreshLifetime),
 	}
@@ -768,11 +773,11 @@ small{color:#8190a4}
 <h1>连接 Douyin MCP</h1>
 <p><strong>{{.ClientName}}</strong> 正在请求连接你的抖音账号。</p>
 {{if .UserEmail}}<p>当前登录用户：<strong>{{.UserEmail}}</strong></p>{{end}}
-<div class="scope"><strong>连接回调</strong><p>{{.RedirectURI}}</p><strong>协议范围</strong><p>{{.Scope}}</p><p>每个邮箱用户拥有独立抖音账号、权限策略和连接记录；连接成功不会授权其他用户。</p></div>
+<div class="scope"><strong>连接回调</strong><p>{{.RedirectURI}}</p><strong>协议范围</strong><p>{{.Scope}}</p><p>连接只作用于当前账号。请仅授权你信任、会在客户端确认每次写入的 AI；授权即委托该客户端管理操作审批，服务端无法独立验证每次点击。</p></div>
 <form method="post" action="/oauth/authorize" autocomplete="off">
 <input type="hidden" name="request_id" value="{{.RequestID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
 {{if not .LegacyOwner}}<input type="hidden" name="user_csrf" value="{{.UserCSRF}}">{{else}}<label for="password">服务器管理密码</label><input id="password" type="password" name="password" required autocomplete="current-password">{{end}}
-<button class="allow" type="submit" name="decision" value="approve">授权此连接</button>
+<input type="hidden" name="approval_model" value="client-v1"><button class="allow" type="submit" name="decision" value="approve">授权并信任客户端审批</button>
 <button class="deny" type="submit" name="decision" value="deny" formnovalidate>取消</button>
 </form><p><small>仅在你主动发起连接时授权。撤销连接不会影响其他客户端或账号权限。</small></p>
 </main></body></html>`))
