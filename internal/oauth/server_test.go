@@ -82,10 +82,10 @@ func TestOAuthAuthorizationCodePKCEFlow(t *testing.T) {
 	}
 
 	form := url.Values{
-		"request_id": {requestID[1]},
-		"csrf":       {csrf[1]},
-		"password":   {strings.Repeat("owner-password-", 3)},
-		"decision":   {"approve"},
+		"request_id":     {requestID[1]},
+		"csrf":           {csrf[1]},
+		"password":       {strings.Repeat("owner-password-", 3)},
+		"decision":       {"approve"},
 		"approval_model": {"client-v1"},
 	}
 	for _, origin := range []string{"null", "https://evil.example", ""} {
