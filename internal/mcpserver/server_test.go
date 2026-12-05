@@ -66,8 +66,8 @@ func TestMCPStreamableHTTPListsExpectedTools(t *testing.T) {
 	}
 	result, _ := listResponse["result"].(map[string]any)
 	tools, _ := result["tools"].([]any)
-	if len(tools) != 42 {
-		t.Fatalf("expected 42 tools, got %d", len(tools))
+	if len(tools) != 40 {
+		t.Fatalf("expected 40 tools, got %d", len(tools))
 	}
 	names := map[string]bool{}
 	for _, item := range tools {

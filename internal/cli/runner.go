@@ -129,7 +129,7 @@ func cliErrorMessage(result map[string]any) string {
 		code, _ := detail["code"].(string)
 		message, _ := detail["message"].(string)
 		if code != "" || message != "" {
-			return safeText(strings.TrimSpace(code + " " + message), 500)
+			return safeText(strings.TrimSpace(code+" "+message), 500)
 		}
 	}
 	for _, key := range []string{"err_msg", "error", "message"} {
