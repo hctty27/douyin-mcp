@@ -25,12 +25,13 @@ func TestNativeOnlyAuditGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.SetNativeApprovalOnly(true, clientID)
+	app.EnableNativeApproval()
+	app.nativeHostVerifier = func(_ *http.Request, info oauth.ClientInfo) bool { return info.ID == clientID }
 	handler := app.AuditHandler(authServer, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(nativeClientID(r.Context())))
 	}))
 	call := func(token, protocol, tool string) *httptest.ResponseRecorder {
-		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, tool)
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":%q,"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}`, tool, protocol)
 		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("MCP-Protocol-Version", protocol)
@@ -64,7 +65,7 @@ func TestNativeOnlyPreparationAndLegacyDenial(t *testing.T) {
 	if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read", "write"}); err != nil {
 		t.Fatal(err)
 	}
-	app.SetNativeApprovalOnly(true, "client-a,client-b")
+	app.EnableNativeApproval()
 	ctx := context.WithValue(context.Background(), nativeClientKey{}, "client-a")
 	r, d, e := app.prepareWrite(PrepareWriteArgs{Operation: "comment.reply", VideoID: "123", CommentID: "456", Text: "mock comment"})
 	_, prepared, err := app.finalizePreparation(ctx, r, d, e)
@@ -77,7 +78,7 @@ func TestNativeOnlyPreparationAndLegacyDenial(t *testing.T) {
 	a := ConfirmWriteArgs{ConfirmationCode: prepared["confirmation_code"].(string)}
 	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}
 	if _, _, err := app.nativeConfirmWrite(ctx, req, a, "client-b"); err == nil {
-		t.Fatal("another allowlisted client claimed the operation")
+		t.Fatal("another client claimed the operation")
 	}
 	if _, _, err := app.confirmWrite(ctx, a); err == nil {
 		t.Fatal("legacy confirmation allowed")
