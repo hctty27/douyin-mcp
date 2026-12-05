@@ -773,6 +773,14 @@ func (s *Server) confirmWrite(ctx context.Context, a ConfirmWriteArgs) (*mcp.Cal
 		return nil, nil, err
 	}
 
+	return s.executeClaimedWrite(ctx, pending)
+}
+
+// executeClaimedWrite is shared by approval transports. The caller must hold
+// accountMu and must have atomically claimed the immutable pending operation.
+func (s *Server) executeClaimedWrite(ctx context.Context, pending pendingWrite) (*mcp.CallToolResult, map[string]any, error) {
+	code := pending.Code
+	var err error
 	var result map[string]any
 	switch pending.Operation {
 	case "self.update":
