@@ -59,4 +59,8 @@ if MOCK_PULL_FAIL=1 bash deploy/deploy-image.sh v0.1.1; then echo "Expected pull
 if MOCK_ASSEMBLE_FAIL=1 bash deploy/deploy-image.sh v0.1.1; then echo "Expected assembly failure"; exit 1; fi
 [[ "$(cat "$MOCK_STATE/running")" == "$OLD" ]]
 if bash deploy/deploy-image.sh latest; then echo "Expected rejection"; exit 1; fi
-echo "Deployment and rollback control-flow tests passed"
+if bash deploy/update-cli.sh 99.0.0; then echo 'Expected standalone update rejection'; exit 1; fi
+if grep -Eq '^[[:space:]]*ARG DOUYIN_CLI_(VERSION|SHA256)' Dockerfile || grep -Eq '^[[:space:]]*DOUYIN_CLI_(VERSION|SHA256):' compose.yaml; then
+  echo 'CLI pin must not be an overridable build argument' >&2; exit 1
+fi
+echo "Deployment, release pin and rollback control-flow tests passed"
