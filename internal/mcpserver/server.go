@@ -588,6 +588,7 @@ func (s *Server) Build() *mcp.Server {
 		return s.confirmWrite(ctx, a)
 	})
 
+	s.registerApprovalProbe(server)
 	s.registerAvatarQueries(server, readOnly)
 	s.registerAvatarWrites(server, localAction)
 	s.registerMaintenance(server, localAction)

@@ -45,7 +45,7 @@ func requiredToolPermission(name string) string {
 		name == "douyin_prepare_video_upload", name == "douyin_prepare_image_upload",
 		name == "douyin_create_video_upload_link", name == "douyin_create_image_upload_link":
 		return "write"
-	case name == "douyin_auth_login_begin", name == "douyin_auth_login_complete",
+	case name == "douyin_approval_probe", name == "douyin_auth_login_begin", name == "douyin_auth_login_complete",
 		name == "douyin_auth_status", name == "douyin_user_profile",
 		name == "douyin_user_likes", name == "douyin_user_favorites",
 		name == "douyin_user_mutuals", name == "douyin_user_following",
