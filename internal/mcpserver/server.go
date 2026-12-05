@@ -177,6 +177,7 @@ type PrepareUploadArgs struct {
 }
 
 type ConfirmWriteArgs struct {
+	Summary string `json:"summary,omitempty" jsonschema:"Exact unchanged summary returned by preparation; display it in the client confirmation prompt"`
 	ConfirmationCode string `json:"confirmation_code" jsonschema:"one-time code returned by douyin_prepare_write"`
 }
 
@@ -226,7 +227,7 @@ func (s *Server) HasPendingWrite(code string) bool {
 
 func (s *Server) Build() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "douyin-mcp", Version: "0.1.0"}, &mcp.ServerOptions{
-		Instructions: s.approvalDescription("Douyin account, own content, search, comments, history and publishing tools. Read-only tools can run directly. Every external write requires approval on a separate private browser page. Show the summary and approval_url, then ask the user to approve there. Never ask for the owner password in chat. After approval call douyin_confirm_write with the confirmation_code. Never invent IDs, never infer approval from a generic request, and never retry a write whose result is uncertain. Avatar and high-code-avatar operations use typed preparation tools and independent owner approval. Never accept a legal agreement without presenting the actual official agreement and explicit owner consent. Never infer deployment or delivery success. CLI version checks do not install updates.", "Read-only tools can run directly. Prepare a write, then call douyin_confirm_write with its code to request native user approval. No browser business approval is available. Never fabricate approval, invent IDs or retry uncertain writes. Legal agreements require explicit owner consent; CLI updates are administrator-only."),
+		Instructions: s.approvalDescription("Douyin account, own content, search, comments, history and publishing tools. Read-only tools can run directly. Every external write requires approval on a separate private browser page. Show the summary and approval_url, then ask the user to approve there. Never ask for the owner password in chat. After approval call douyin_confirm_write with the confirmation_code. Never invent IDs, never infer approval from a generic request, and never retry a write whose result is uncertain. Avatar and high-code-avatar operations use typed preparation tools and independent owner approval. Never accept a legal agreement without presenting the actual official agreement and explicit owner consent. Never infer deployment or delivery success. CLI version checks do not install updates.", "Read-only tools can run directly. Prepare a write, show its exact summary, then call douyin_confirm_write with the code and unchanged summary only after the client obtains user approval. The authenticated user has delegated confirmation to the OAuth client. No browser business approval is available. Never fabricate approval, invent IDs or retry uncertain writes. Legal agreements require explicit owner consent; CLI updates are administrator-only."),
 	})
 
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(true), IdempotentHint: true}
@@ -581,9 +582,9 @@ func (s *Server) Build() *mcp.Server {
 		r, d, e := s.prepareWrite(a)
 		return s.finalizePreparation(ctx, r, d, e)
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "douyin_confirm_write", Title: "Confirm and execute a Douyin write operation", Description: s.approvalDescription("Execute a previously prepared write exactly once. Only call after the owner approves the exact operation in the separate browser page. The server enforces approval. Never retry if the outcome is uncertain.", "Request native user approval for the exact prepared operation and execute once only after approval. Never fabricate a response or retry uncertain results."), Annotations: writeAction}, func(ctx context.Context, req *mcp.CallToolRequest, a ConfirmWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "douyin_confirm_write", Title: "Confirm and execute a Douyin write operation", Description: s.approvalDescription("Execute a previously prepared write exactly once. Only call after the owner approves the exact operation in the separate browser page. The server enforces approval. Never retry if the outcome is uncertain.", "Execute the prepared operation once using the standard client confirmation UI. Pass the exact unchanged summary and code. The client must obtain user approval before calling. Never fabricate approval or retry uncertain results."), Annotations: writeAction}, func(ctx context.Context, req *mcp.CallToolRequest, a ConfirmWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
 		if s.nativeOnly {
-			return s.nativeConfirmWrite(ctx, req, a, nativeClientID(ctx))
+			return s.clientConfirmWrite(ctx, req, a)
 		}
 		return s.confirmWrite(ctx, a)
 	})
