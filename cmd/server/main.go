@@ -37,6 +37,8 @@ type config struct {
 	CLIHome       string
 	OwnerPassword string
 	UploadDir     string
+	NativeOnly    bool
+	NativeClients string
 }
 
 func main() {
@@ -64,6 +66,8 @@ func loadConfig() (config, error) {
 		CLIHome:       env("HOME", "/data/home"),
 		UploadDir:     env("UPLOAD_DIR", "/data/uploads"),
 	}
+	c.NativeOnly = env("NATIVE_APPROVAL_ONLY", "false") == "true"
+	c.NativeClients = env("NATIVE_APPROVAL_CLIENT_IDS", "")
 	c.StateDBPath = env("STATE_DB_PATH", filepath.Join(c.DataDir, "state.db"))
 	u, err := url.Parse(c.PublicBaseURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -112,6 +116,7 @@ func serve() error {
 	}
 
 	app := mcpserver.New(runner, db, uploads, cfg.PublicBaseURL, cfg.OwnerPassword)
+	app.SetNativeApprovalOnly(cfg.NativeOnly, cfg.NativeClients)
 	oauthServer := oauth.New(db, cfg.PublicBaseURL, cfg.OwnerPassword)
 	userAccounts := accounts.New(db, cfg.PublicBaseURL)
 	oauthServer.SetAccountManager(userAccounts)
@@ -157,6 +162,10 @@ func serve() error {
 		return nil
 	}
 	mux.Handle("/approve/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cfg.NativeOnly {
+			http.Error(w, "Browser business approval disabled", http.StatusGone)
+			return
+		}
 		code := strings.TrimPrefix(r.URL.Path, "/approve/")
 		tenant := browserTenant(w, r, func(t *mcpserver.Server) bool { return t.HasPendingWrite(code) })
 		if tenant != nil {
