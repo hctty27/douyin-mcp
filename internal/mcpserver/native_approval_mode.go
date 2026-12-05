@@ -40,6 +40,12 @@ func (s *Server) approvalDescription(legacy, native string) string {
 // finalizePreparation binds the immutable stored operation to the same OAuth
 // client that prepared it, before returning its code. No browser URL is exposed.
 func (s *Server) finalizePreparation(ctx context.Context, result *mcp.CallToolResult, data map[string]any, err error) (*mcp.CallToolResult, map[string]any, error) {
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
+	return s.finalizePreparationLocked(ctx, result, data, err)
+}
+
+func (s *Server) finalizePreparationLocked(ctx context.Context, result *mcp.CallToolResult, data map[string]any, err error) (*mcp.CallToolResult, map[string]any, error) {
 	if err != nil || !s.nativeOnly {
 		return result, data, err
 	}
@@ -48,8 +54,6 @@ func (s *Server) finalizePreparation(ctx context.Context, result *mcp.CallToolRe
 		return nil, nil, errors.New("verified native approval client required")
 	}
 	code, _ := data["confirmation_code"].(string)
-	s.accountMu.Lock()
-	defer s.accountMu.Unlock()
 	p, err := beginNativeApproval(s.DB, code, nativeOwner(s.UserID), id, time.Now())
 	if err != nil {
 		return nil, nil, err
@@ -59,8 +63,4 @@ func (s *Server) finalizePreparation(ctx context.Context, result *mcp.CallToolRe
 	data["operation"] = p.Operation
 	data["instructions"] = "Call douyin_confirm_write with the confirmation_code to request the user's native approval. Never fabricate a response or retry an uncertain write."
 	return result, data, nil
-}
-
-func (s *Server) nativePrepared(ctx context.Context, result *mcp.CallToolResult, data map[string]any, err error) (*mcp.CallToolResult, map[string]any, error) {
-	return s.finalizePreparation(ctx, result, data, err)
 }
