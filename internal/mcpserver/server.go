@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,18 +24,18 @@ import (
 )
 
 type Server struct {
-	accountMu     sync.Mutex
-	nativeOnly    bool
+	accountMu          sync.Mutex
+	nativeOnly         bool
 	nativeHostVerifier func(*http.Request, oauth.ClientInfo) bool
-	login         *webLogin
-	avatarEpoch   string
-	BaseURL       string
-	OwnerPassword string
-	UserID        string
-	Accounts      *accounts.Manager
-	CLI           *cli.Runner
-	DB            *store.Store
-	Upload        *upload.Manager
+	login              *webLogin
+	avatarEpoch        string
+	BaseURL            string
+	OwnerPassword      string
+	UserID             string
+	Accounts           *accounts.Manager
+	CLI                *cli.Runner
+	DB                 *store.Store
+	Upload             *upload.Manager
 }
 
 type EmptyArgs struct{}
