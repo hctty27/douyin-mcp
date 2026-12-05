@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 
-ARG DOUYIN_CLI_VERSION=1.0.7
-ARG DOUYIN_CLI_SHA256=b57007fe99b2fb135919bda5f2f340156afb970abde7e4885a0657a541ac7bc1
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS cli-pin
+# Release-owned dependency pin: change only in a tested source revision.
+ENV DOUYIN_CLI_VERSION=1.0.7 \
+    DOUYIN_CLI_SHA256=b57007fe99b2fb135919bda5f2f340156afb970abde7e4885a0657a541ac7bc1
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS douyin-cli
-ARG DOUYIN_CLI_VERSION
-ARG DOUYIN_CLI_SHA256
+FROM cli-pin AS douyin-cli
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tar coreutils \
     && rm -rf /var/lib/apt/lists/*
@@ -15,7 +15,8 @@ RUN set -eux; \
     echo "${DOUYIN_CLI_SHA256}  /tmp/${archive}" | sha256sum -c -; \
     mkdir -p /out/skills; \
     tar -xzf "/tmp/${archive}" -C /out douyin-open-cli skills/douyin-open-cli; \
-    install -m 0755 /out/douyin-open-cli /out/douyin-open-cli.bin
+    install -m 0755 /out/douyin-open-cli /out/douyin-open-cli.bin; \
+    /out/douyin-open-cli.bin --version | grep -Fx "douyin-open-cli version ${DOUYIN_CLI_VERSION}"
 
 FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS frontend
 WORKDIR /src/frontend
@@ -38,9 +39,7 @@ RUN --mount=type=cache,id=douyin-mcp-mod,target=/go/pkg/mod --mount=type=cache,i
        -trimpath -buildvcs=false -ldflags="-s -w" \
        -o /out/douyin-mcp ./cmd/server
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS wrapper
-ARG DOUYIN_CLI_VERSION
-ARG DOUYIN_CLI_SHA256
+FROM cli-pin AS wrapper
 LABEL io.douyin-mcp.cli.version="${DOUYIN_CLI_VERSION}" io.douyin-mcp.cli.sha256="${DOUYIN_CLI_SHA256}"
 ENV TZ=Asia/Shanghai \
     HOME=/data/home \

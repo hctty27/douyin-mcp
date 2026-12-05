@@ -5,9 +5,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        DOUYIN_CLI_VERSION: "1.0.7"
-        DOUYIN_CLI_SHA256: "b57007fe99b2fb135919bda5f2f340156afb970abde7e4885a0657a541ac7bc1"
     image: douyin-mcp:local
     container_name: douyin-mcp
     restart: unless-stopped
