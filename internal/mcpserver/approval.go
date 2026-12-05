@@ -29,6 +29,10 @@ func (s *Server) ApprovalHandler() http.Handler {
 	var failures int
 	var blockedUntil time.Time
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.nativeOnly {
+			http.Error(w, "Browser business approval disabled", http.StatusGone)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("Referrer-Policy", "strict-origin")
