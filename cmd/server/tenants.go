@@ -76,6 +76,7 @@ func (r *tenantRegistry) Get(userID string) (*mcpserver.Server, error) {
 	runner := &cli.Runner{Binary: r.cfg.CLIPath, AuthDir: authDir, Home: homeDir}
 	app := mcpserver.New(runner, db, uploads, r.cfg.PublicBaseURL, "")
 	app.SetUserContext(user.ID, r.accounts)
+	app.EnableNativeApproval()
 	r.apps[user.ID] = app
 	r.stores[user.ID] = db
 	return app, nil

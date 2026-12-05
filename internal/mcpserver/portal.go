@@ -36,13 +36,12 @@ type portal struct {
 }
 
 type portalView struct {
-	Base, Page, Error, Version, Account, Expiry              string
-	NewToken, NewTokenName                                   string
-	Clients, Pending, Approved, Uploads                      int
-	AccountCanWrite, AccountCanAvatar, AccountCanMaintenance bool
-	Connections                                              []portalClient
-	APITokens                                                []portalToken
-	Events                                                   []portalAudit
+	Base, Page, Error, Version, Account, Expiry string
+	NewToken, NewTokenName                      string
+	Clients, Pending, Approved, Uploads         int
+	Connections                                 []portalClient
+	APITokens                                   []portalToken
+	Events                                      []portalAudit
 }
 
 type portalClient struct {
@@ -70,7 +69,6 @@ func (s *Server) RegisterPortal(mux *http.ServeMux, oauthServer *oauth.Server) {
 	mux.HandleFunc("POST /admin/login", p.login)
 	mux.HandleFunc("POST /admin/logout", p.logout)
 	mux.HandleFunc("POST /admin/douyin-login", p.douyinLogin)
-	mux.HandleFunc("POST /admin/account/permissions", p.setAccountPermissions)
 	mux.HandleFunc("POST /admin/tokens/create", p.createAPIToken)
 	mux.HandleFunc("POST /admin/tokens/revoke", p.revokeAPIToken)
 	mux.HandleFunc("POST /admin/clients/revoke", p.revokeClient)
@@ -162,11 +160,6 @@ func (p *portal) loadView(r *http.Request, page string) portalView {
 		cancel()
 		p.app.accountMu.Unlock()
 	}
-
-	policy, _ := p.oauth.GetAccountPolicy(oauth.DefaultAccountID)
-	v.AccountCanWrite = hasPermission(policy.Permissions, "write")
-	v.AccountCanAvatar = hasPermission(policy.Permissions, "avatar")
-	v.AccountCanMaintenance = hasPermission(policy.Permissions, "maintenance")
 
 	clients, _ := p.oauth.ListClients()
 	v.Clients = len(clients)
@@ -372,27 +365,6 @@ func (p *portal) douyinLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, link, 303)
 		return
 	}
-	http.Redirect(w, r, "/admin", 303)
-}
-
-func (p *portal) setAccountPermissions(w http.ResponseWriter, r *http.Request) {
-	if !p.form(w, r) {
-		return
-	}
-	if !p.authorized(r) {
-		http.Error(w, "Unauthorized", 401)
-		return
-	}
-	permissions := r.PostForm["permission"]
-	if !hasPermission(permissions, "read") {
-		http.Error(w, "Read permission is mandatory", 400)
-		return
-	}
-	if err := p.oauth.SetAccountPermissions(oauth.DefaultAccountID, permissions); err != nil {
-		http.Error(w, "Unable to update account permissions", 400)
-		return
-	}
-	p.app.recordAudit(auditEvent{AccountID: oauth.DefaultAccountID, ClientName: "owner", Tool: "admin.account.permissions.update", Permission: "admin", Outcome: "success", StatusCode: 200})
 	http.Redirect(w, r, "/admin", 303)
 }
 

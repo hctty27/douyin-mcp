@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -62,6 +63,19 @@ func requiredToolPermission(name string) string {
 		// Fail closed for tools added in a future release until their group
 		// is explicitly classified here. Unknown tools are denied for all connections.
 		return "unknown"
+	}
+}
+
+// fixedToolAccess grants every authenticated account all business tool groups.
+// Host maintenance remains restricted to the service owner; unknown tools fail closed.
+func fixedToolAccess(userID, permission string) bool {
+	switch permission {
+	case "read", "write", "avatar":
+		return userID != ""
+	case "maintenance":
+		return userID == "owner"
+	default:
+		return false
 	}
 }
 
@@ -298,14 +312,22 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 				return
 			}
 		}
-		policy, policyErr := policyServer.GetAccountPolicy(info.AccountID)
-		if policyErr != nil {
-			http.Error(w, "Account policy unavailable", http.StatusServiceUnavailable)
-			return
+		var policy oauth.AccountPolicy
+		if !s.nativeOnly {
+			var policyErr error
+			policy, policyErr = policyServer.GetAccountPolicy(info.AccountID)
+			if policyErr != nil {
+				http.Error(w, "Account policy unavailable", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		for _, call := range calls {
 			permission := s.permissionForCall(call)
-			if !accountAllows(policy, permission) || (currentUserID != "owner" && permission == "maintenance") {
+			allowed := fixedToolAccess(currentUserID, permission)
+			if !s.nativeOnly {
+				allowed = allowed && accountAllows(policy, permission)
+			}
+			if !allowed {
 				s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: permission, Outcome: "denied", StatusCode: http.StatusForbidden})
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Cache-Control", "no-store")
@@ -316,9 +338,24 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"jsonrpc": "2.0", "id": json.RawMessage(id),
-					"error": map[string]any{"code": -32003, "message": "Tool permission denied by the service owner", "data": map[string]string{"required_permission": permission}},
+					"error": map[string]any{"code": -32003, "message": "Operation not available for this account", "data": map[string]string{"required_permission": permission}},
 				})
 				return
+			}
+		}
+		if s.nativeOnly {
+			trusted := info.AuthType == "oauth" && s.nativeHostVerifier != nil && s.nativeHostVerifier(r, info) && supportsNativeForm(raw)
+			for _, call := range calls {
+				if call.Tool == "douyin_confirm_write" || strings.HasPrefix(call.Tool, "douyin_prepare_") {
+					if !trusted {
+						s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: s.permissionForCall(call), Outcome: "denied", StatusCode: http.StatusForbidden})
+						http.Error(w, "Verified native approval host and form capability required", http.StatusForbidden)
+						return
+					}
+				}
+			}
+			if trusted {
+				r = r.WithContext(context.WithValue(r.Context(), nativeClientKey{}, info.ID))
 			}
 		}
 		started := time.Now()

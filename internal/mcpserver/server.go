@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,16 +24,18 @@ import (
 )
 
 type Server struct {
-	accountMu     sync.Mutex
-	login         *webLogin
-	avatarEpoch   string
-	BaseURL       string
-	OwnerPassword string
-	UserID        string
-	Accounts      *accounts.Manager
-	CLI           *cli.Runner
-	DB            *store.Store
-	Upload        *upload.Manager
+	accountMu          sync.Mutex
+	nativeOnly         bool
+	nativeHostVerifier func(*http.Request, oauth.ClientInfo) bool
+	login              *webLogin
+	avatarEpoch        string
+	BaseURL            string
+	OwnerPassword      string
+	UserID             string
+	Accounts           *accounts.Manager
+	CLI                *cli.Runner
+	DB                 *store.Store
+	Upload             *upload.Manager
 }
 
 type EmptyArgs struct{}
@@ -223,7 +226,7 @@ func (s *Server) HasPendingWrite(code string) bool {
 
 func (s *Server) Build() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "douyin-mcp", Version: "0.1.0"}, &mcp.ServerOptions{
-		Instructions: "Douyin account, own content, search, comments, history and publishing tools. Read-only tools can run directly. Every external write requires approval on a separate private browser page. Show the summary and approval_url, then ask the user to approve there. Never ask for the owner password in chat. After approval call douyin_confirm_write with the confirmation_code. Never invent IDs, never infer approval from a generic request, and never retry a write whose result is uncertain. Avatar and high-code-avatar operations use typed preparation tools and independent owner approval. Never accept a legal agreement without presenting the actual official agreement and explicit owner consent. Never infer deployment or delivery success. CLI version checks do not install updates.",
+		Instructions: s.approvalDescription("Douyin account, own content, search, comments, history and publishing tools. Read-only tools can run directly. Every external write requires approval on a separate private browser page. Show the summary and approval_url, then ask the user to approve there. Never ask for the owner password in chat. After approval call douyin_confirm_write with the confirmation_code. Never invent IDs, never infer approval from a generic request, and never retry a write whose result is uncertain. Avatar and high-code-avatar operations use typed preparation tools and independent owner approval. Never accept a legal agreement without presenting the actual official agreement and explicit owner consent. Never infer deployment or delivery success. CLI version checks do not install updates.", "Read-only tools can run directly. Prepare a write, then call douyin_confirm_write with its code to request native user approval. No browser business approval is available. Never fabricate approval, invent IDs or retry uncertain writes. Legal agreements require explicit owner consent; CLI updates are administrator-only."),
 	})
 
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(true), IdempotentHint: true}
@@ -565,17 +568,23 @@ func (s *Server) Build() *mcp.Server {
 		}
 		return run(ctx, s.CLI, 2*time.Minute, "search", "vision", "--image", ticket.Path, "--device-context", string(contextJSON))
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_video_upload", Title: "Prepare Douyin video upload", Description: "Prepare uploading a file that has already been transferred to the private one-time upload area. Returns exact file metadata and a private browser approval URL. Do not upload until the owner approves in the browser.", Annotations: localAction}, func(ctx context.Context, _ *mcp.CallToolRequest, a PrepareUploadArgs) (*mcp.CallToolResult, map[string]any, error) {
-		return s.prepareUpload(a.UploadID, "video")
+	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_video_upload", Title: "Prepare Douyin video upload", Description: s.approvalDescription("Prepare uploading a file that has already been transferred to the private one-time upload area. Returns exact file metadata and a private browser approval URL. Do not upload until the owner approves in the browser.", "Prepare the exact media upload; call douyin_confirm_write to request native approval."), Annotations: localAction}, func(ctx context.Context, _ *mcp.CallToolRequest, a PrepareUploadArgs) (*mcp.CallToolResult, map[string]any, error) {
+		r, d, e := s.prepareUpload(a.UploadID, "video")
+		return s.finalizePreparation(ctx, r, d, e)
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_image_upload", Title: "Prepare Douyin cover image upload", Description: "Prepare uploading a file that has already been transferred to the private one-time upload area. Returns exact file metadata and a private browser approval URL. Do not upload until the owner approves in the browser.", Annotations: localAction}, func(ctx context.Context, _ *mcp.CallToolRequest, a PrepareUploadArgs) (*mcp.CallToolResult, map[string]any, error) {
-		return s.prepareUpload(a.UploadID, "image")
+		r, d, e := s.prepareUpload(a.UploadID, "image")
+		return s.finalizePreparation(ctx, r, d, e)
 	})
 
-	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_write", Title: "Prepare a Douyin write operation", Description: "Prepare (but do not execute) a Douyin comment, reply or video publishing action. Returns the exact target, content and private browser approval URL. Show the summary and link. Never ask for the owner password in chat.", Annotations: localAction}, func(ctx context.Context, req *mcp.CallToolRequest, a PrepareWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
-		return s.prepareWrite(a)
+	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_write", Title: "Prepare a Douyin write operation", Description: s.approvalDescription("Prepare (but do not execute) a Douyin comment, reply or video publishing action. Returns the exact target, content and private browser approval URL. Show the summary and link. Never ask for the owner password in chat.", "Prepare a comment, reply, publication or logout without executing. Call douyin_confirm_write to request native approval."), Annotations: localAction}, func(ctx context.Context, req *mcp.CallToolRequest, a PrepareWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
+		r, d, e := s.prepareWrite(a)
+		return s.finalizePreparation(ctx, r, d, e)
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "douyin_confirm_write", Title: "Confirm and execute a Douyin write operation", Description: "Execute a previously prepared write exactly once. Only call after the owner approves the exact operation in the separate browser page. The server enforces approval. Never retry if the outcome is uncertain.", Annotations: writeAction}, func(ctx context.Context, req *mcp.CallToolRequest, a ConfirmWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "douyin_confirm_write", Title: "Confirm and execute a Douyin write operation", Description: s.approvalDescription("Execute a previously prepared write exactly once. Only call after the owner approves the exact operation in the separate browser page. The server enforces approval. Never retry if the outcome is uncertain.", "Request native user approval for the exact prepared operation and execute once only after approval. Never fabricate a response or retry uncertain results."), Annotations: writeAction}, func(ctx context.Context, req *mcp.CallToolRequest, a ConfirmWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
+		if s.nativeOnly {
+			return s.nativeConfirmWrite(ctx, req, a, nativeClientID(ctx))
+		}
 		return s.confirmWrite(ctx, a)
 	})
 
@@ -762,6 +771,9 @@ func (s *Server) prepareWrite(a PrepareWriteArgs) (*mcp.CallToolResult, map[stri
 }
 
 func (s *Server) confirmWrite(ctx context.Context, a ConfirmWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
+	if s.nativeOnly {
+		return nil, nil, errors.New("legacy approval disabled")
+	}
 	s.accountMu.Lock()
 	defer s.accountMu.Unlock()
 	code := strings.ToUpper(strings.TrimSpace(a.ConfirmationCode))
@@ -773,6 +785,14 @@ func (s *Server) confirmWrite(ctx context.Context, a ConfirmWriteArgs) (*mcp.Cal
 		return nil, nil, err
 	}
 
+	return s.executeClaimedWrite(ctx, pending)
+}
+
+// executeClaimedWrite is shared by approval transports. The caller must hold
+// accountMu and must have atomically claimed the immutable pending operation.
+func (s *Server) executeClaimedWrite(ctx context.Context, pending pendingWrite) (*mcp.CallToolResult, map[string]any, error) {
+	code := pending.Code
+	var err error
 	var result map[string]any
 	switch pending.Operation {
 	case "self.update":
@@ -962,7 +982,7 @@ func (s *Server) invalidatePending() error {
 			if err := json.Unmarshal(v, &p); err != nil {
 				return err
 			}
-			if p.Status == "pending" || p.Status == "approved" {
+			if p.Status == "pending" || p.Status == "approved" || p.Status == "native_pending" {
 				keys = append(keys, append([]byte(nil), k...))
 			}
 			return nil

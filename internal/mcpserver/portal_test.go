@@ -12,7 +12,7 @@ import (
 	"github.com/hctty27/douyin-mcp/internal/oauth"
 )
 
-func TestPortalOwnerCanManageAccountPolicyConnectionsAndTokens(t *testing.T) {
+func TestPortalOwnerCanManageConnectionsAndTokens(t *testing.T) {
 	app, _ := newAvatarTest(t)
 	authServer, clientID, access := issueAuditTestToken(t, app)
 	mux := http.NewServeMux()
@@ -42,15 +42,8 @@ func TestPortalOwnerCanManageAccountPolicyConnectionsAndTokens(t *testing.T) {
 		t.Fatal("secure owner session cookie missing")
 	}
 
-	if w := post("/admin/account/permissions", url.Values{"permission": {"read", "avatar"}}, nil); w.Code != http.StatusUnauthorized {
-		t.Fatal("anonymous account permission update accepted")
-	}
-	if w := post("/admin/account/permissions", url.Values{"permission": {"read", "avatar"}}, session); w.Code != http.StatusSeeOther {
-		t.Fatalf("account permission update failed: %d %s", w.Code, w.Body.String())
-	}
-	policy, err := authServer.GetAccountPolicy(oauth.DefaultAccountID)
-	if err != nil || !hasPermission(policy.Permissions, "avatar") || hasPermission(policy.Permissions, "write") {
-		t.Fatalf("account policy incorrect: %+v %v", policy, err)
+	if w := post("/admin/account/permissions", url.Values{"permission": {"read", "avatar"}}, session); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("removed account permission endpoint still available: %d", w.Code)
 	}
 	info, err := authServer.ClientForAccessToken(access)
 	if err != nil || info.AccountID != oauth.DefaultAccountID {
@@ -104,7 +97,6 @@ func TestPortalOwnerCanManageAccountPolicyConnectionsAndTokens(t *testing.T) {
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "调用审计") ||
-		!strings.Contains(w.Body.String(), "admin.account.permissions.update") ||
 		!strings.Contains(w.Body.String(), "admin.account.token.revoke") {
 		t.Fatalf("audit page missing account actions: %d %s", w.Code, w.Body.String())
 	}

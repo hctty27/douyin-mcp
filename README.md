@@ -106,3 +106,11 @@ Do not use docker compose up --build for routine releases. CLI upgrades must be 
 The official CLI archive is no longer tracked by new revisions. Docker builds download the pinned official artifact directly over HTTPS and verify its existing SHA-256 pin. The existing repository history still contains the initial archive; this change does not rewrite history. The GHCR release workflow publishes only the application-only wrapper, which has no official CLI files. On the deployment host, deploy/assemble-image.sh downloads the pinned archive directly from the official source, verifies it and creates the final local runtime image. Never push the assembled runtime image to GHCR.
 
 An approved write is also checked against the current account policy inside the atomic execution claim transaction. Policy changes do not cancel a write that has already been claimed. HTTP acknowledgements are recorded as accepted rather than confirmed business success.
+
+## Native-only approval (development)
+
+Business writes use native MCP form approval only; the production server has no mode-switch environment variable or manually maintained OAuth client ID list. The old browser approval route returns HTTP 410. Login and local media-transfer links are unchanged.
+
+The server requires authenticated OAuth, per-request MCP 2026-07-28 form capability, independently verified host identity, immutable operation binding and atomic claim. A claimed capability, client name, redirect domain or API token alone cannot establish trusted host identity. The current development branch has no production host-verification adapter wired: external business writes fail closed until a verified transport/provider integration is available. Mock host tests do not prove human consent in real clients. Do not deploy until real-host support and platform restrictions have been validated. Legal agreement confirmation remains disabled pending verification.
+
+All authenticated users have access to every business tool group for their own Douyin account. There are no user or administrator tool-permission settings; existing legacy policy values do not affect native business access. Business writes still require verified native consent, and host maintenance remains administrator-only. Client-side limitations and legal agreement restrictions remain in effect.

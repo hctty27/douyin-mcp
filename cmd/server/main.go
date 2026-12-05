@@ -112,6 +112,7 @@ func serve() error {
 	}
 
 	app := mcpserver.New(runner, db, uploads, cfg.PublicBaseURL, cfg.OwnerPassword)
+	app.EnableNativeApproval()
 	oauthServer := oauth.New(db, cfg.PublicBaseURL, cfg.OwnerPassword)
 	userAccounts := accounts.New(db, cfg.PublicBaseURL)
 	oauthServer.SetAccountManager(userAccounts)
@@ -136,7 +137,6 @@ func serve() error {
 	registerAccountPortal(mux, cfg.PublicBaseURL, userAccounts, oauthServer, tenants)
 
 	// Resolve private browser links only within the authenticated user's workspace.
-	var approvalHandlers sync.Map
 	browserTenant := func(w http.ResponseWriter, r *http.Request, matches func(*mcpserver.Server) bool) *mcpserver.Server {
 		if user, err := userAccounts.CurrentUser(r); err == nil {
 			tenant, err := tenants.Get(user.ID)
@@ -157,12 +157,7 @@ func serve() error {
 		return nil
 	}
 	mux.Handle("/approve/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		code := strings.TrimPrefix(r.URL.Path, "/approve/")
-		tenant := browserTenant(w, r, func(t *mcpserver.Server) bool { return t.HasPendingWrite(code) })
-		if tenant != nil {
-			h, _ := approvalHandlers.LoadOrStore(tenant, tenant.ApprovalHandler())
-			h.(http.Handler).ServeHTTP(w, r)
-		}
+		http.Error(w, "Browser business approval disabled", http.StatusGone)
 	}))
 	mux.Handle("/login/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/login/"), "/", 2)[0]

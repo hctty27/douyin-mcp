@@ -14,7 +14,8 @@ test('login and account keep form routing and CSRF',async({page})=>{
  await expect(page.locator('input[name="password"]')).toHaveAttribute('type','password')
  await page.goto('/account')
  await expect(page.getByRole('heading',{name:'我的账号'})).toBeVisible()
- await expect(page.locator('form[action="/account/permissions"] input[name="csrf"]')).toHaveValue('test-csrf')
+ await expect(page.locator('form[action="/account/permissions"]')).toHaveCount(0)
+ await expect(page.locator('form[action="/account/douyin-login"] input[name="csrf"]')).toHaveValue('test-csrf')
 })
 test('explicit approval form and OAuth form retain security fields',async({page})=>{
  await page.goto('/approve/test')
