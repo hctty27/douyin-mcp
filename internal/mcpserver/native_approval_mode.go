@@ -11,7 +11,7 @@ import (
 type nativeClientKey struct{}
 
 // EnableNativeApproval fixes the approval policy for the production server.
-// A missing verified-host adapter intentionally denies all external writes.
+// The authenticated user delegates confirmation to a trusted OAuth client.
 func (s *Server) EnableNativeApproval() {
 	s.nativeOnly = true
 }
@@ -42,7 +42,7 @@ func (s *Server) finalizePreparationLocked(ctx context.Context, result *mcp.Call
 	}
 	id := nativeClientID(ctx)
 	if id == "" {
-		return nil, nil, errors.New("verified native approval client required")
+		return nil, nil, errors.New("OAuth client confirmation delegation required")
 	}
 	code, _ := data["confirmation_code"].(string)
 	p, err := beginNativeApproval(s.DB, code, nativeOwner(s.UserID), id, time.Now())
@@ -52,6 +52,6 @@ func (s *Server) finalizePreparationLocked(ctx context.Context, result *mcp.Call
 	delete(data, "approval_url")
 	data["status"] = "native_approval_required"
 	data["operation"] = p.Operation
-	data["instructions"] = "Call douyin_confirm_write with the confirmation_code to request the user's native approval. Never fabricate a response or retry an uncertain write."
+	data["instructions"] = "Show the exact summary to the user. Call douyin_confirm_write with the confirmation_code and exact summary only through the client's normal user confirmation mechanism. Never fabricate approval or retry an uncertain write."
 	return result, data, nil
 }
