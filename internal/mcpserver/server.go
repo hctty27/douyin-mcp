@@ -962,7 +962,7 @@ func (s *Server) invalidatePending() error {
 			if err := json.Unmarshal(v, &p); err != nil {
 				return err
 			}
-			if p.Status == "pending" || p.Status == "approved" {
+			if p.Status == "pending" || p.Status == "approved" || p.Status == "native_pending" {
 				keys = append(keys, append([]byte(nil), k...))
 			}
 			return nil
