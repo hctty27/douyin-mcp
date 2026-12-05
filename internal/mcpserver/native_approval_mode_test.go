@@ -21,13 +21,12 @@ func TestNativeOnlyAuditGate(t *testing.T) {
 	if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read", "write"}); err != nil {
 		t.Fatal(err)
 	}
-	pat, _, err := authServer.CreateAPIToken("Audit test client", time.Hour)
+	pat, _, err := authServer.CreateAPIToken("Audit test client", 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	app.EnableNativeApproval()
-	app.nativeHostVerifier = func(_ *http.Request, info oauth.ClientInfo) bool { return info.ID == clientID }
-	handler := app.AuditHandler(authServer, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler := app.AuditHandler(authServer, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(nativeClientID(r.Context())))
 	}))
 	call := func(token, protocol, tool string) *httptest.ResponseRecorder {
@@ -39,6 +38,11 @@ func TestNativeOnlyAuditGate(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
+	// With no verified provider adapter, OAuth and declared capabilities are not enough.
+	if w := call(access, "2026-07-28", "douyin_prepare_write"); w.Code != http.StatusForbidden {
+		t.Fatalf("unverified host passed default gate: %d", w.Code)
+	}
+	app.nativeHostVerifier = func(_ *http.Request, info oauth.ClientInfo) bool { return info.ID == clientID }
 	for _, tc := range []struct {
 		token, protocol string
 	}{
