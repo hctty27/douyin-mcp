@@ -15,15 +15,15 @@ const DefaultAccountID = "douyin-primary"
 
 type ClientInfo struct {
 	ClientConfirmation bool
-	ID         string
-	UserID     string
-	Name       string
-	AccountID  string
-	AuthType   string
-	CreatedAt  time.Time
-	Active     bool
-	Revoked    bool
-	TokenCount int
+	ID                 string
+	UserID             string
+	Name               string
+	AccountID          string
+	AuthType           string
+	CreatedAt          time.Time
+	Active             bool
+	Revoked            bool
+	TokenCount         int
 }
 
 type AccountPolicy struct {
