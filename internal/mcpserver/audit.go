@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -319,6 +320,21 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 					"error": map[string]any{"code": -32003, "message": "Tool permission denied by the service owner", "data": map[string]string{"required_permission": permission}},
 				})
 				return
+			}
+		}
+		if s.nativeOnly {
+			trusted := info.AuthType == "oauth" && s.nativeClients[info.ID] && r.Header.Get("MCP-Protocol-Version") == "2026-07-28"
+			for _, call := range calls {
+				if call.Tool == "douyin_confirm_write" || strings.HasPrefix(call.Tool, "douyin_prepare_") {
+					if !trusted {
+						s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: s.permissionForCall(call), Outcome: "denied", StatusCode: http.StatusForbidden})
+						http.Error(w, "Verified native approval OAuth client and supported protocol required", http.StatusForbidden)
+						return
+					}
+				}
+			}
+			if trusted {
+				r = r.WithContext(context.WithValue(r.Context(), nativeClientKey{}, info.ID))
 			}
 		}
 		started := time.Now()
