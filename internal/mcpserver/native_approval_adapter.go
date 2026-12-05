@@ -16,7 +16,7 @@ import (
 // clientID must originate from the trusted transport, never tool arguments.
 // Capability negotiation and host verification belong to the caller.
 func (s *Server) nativeConfirmWrite(ctx context.Context, req *mcp.CallToolRequest, a ConfirmWriteArgs, clientID string) (*mcp.CallToolResult, map[string]any, error) {
-	if req == nil || req.Params == nil || clientID == "" || (s.nativeOnly && !s.nativeClients[clientID]) {
+	if req == nil || req.Params == nil || clientID == "" || (s.nativeOnly && nativeClientID(ctx) != clientID) {
 		return nil, nil, errors.New("verified native approval host required")
 	}
 	if err := ctx.Err(); err != nil {
