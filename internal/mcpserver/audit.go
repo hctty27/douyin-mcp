@@ -323,12 +323,12 @@ func (s *Server) AuditHandler(authServer *oauth.Server, next http.Handler) http.
 			}
 		}
 		if s.nativeOnly {
-			trusted := info.AuthType == "oauth" && s.nativeClients[info.ID] && r.Header.Get("MCP-Protocol-Version") == "2026-07-28"
+			trusted := info.AuthType == "oauth" && s.nativeHostVerifier != nil && s.nativeHostVerifier(r, info) && supportsNativeForm(raw)
 			for _, call := range calls {
 				if call.Tool == "douyin_confirm_write" || strings.HasPrefix(call.Tool, "douyin_prepare_") {
 					if !trusted {
 						s.recordAudit(auditEvent{AccountID: info.AccountID, ClientID: info.ID, ClientName: info.Name, Tool: call.Tool, Permission: s.permissionForCall(call), Outcome: "denied", StatusCode: http.StatusForbidden})
-						http.Error(w, "Verified native approval OAuth client and supported protocol required", http.StatusForbidden)
+						http.Error(w, "Verified native approval host and form capability required", http.StatusForbidden)
 						return
 					}
 				}
