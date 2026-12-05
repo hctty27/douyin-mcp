@@ -414,7 +414,7 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	record := authCode{
 		ClientConfirmation: r.FormValue("approval_model") == "client-v1",
-		UserID: request.UserID, ClientID: request.ClientID, RedirectURI: request.RedirectURI,
+		UserID:             request.UserID, ClientID: request.ClientID, RedirectURI: request.RedirectURI,
 		Challenge: request.Challenge, Scope: request.Scope,
 		ExpiresAt: time.Now().Add(codeLifetime),
 	}
@@ -605,12 +605,12 @@ func (s *Server) issueTokens(w http.ResponseWriter, clientID, scope, userID stri
 	}
 	accessRecord := tokenRecord{
 		ClientConfirmation: clientConfirmation,
-		ClientID: clientID, UserID: userID, AccountID: accountID, Scopes: strings.Fields(scope),
+		ClientID:           clientID, UserID: userID, AccountID: accountID, Scopes: strings.Fields(scope),
 		ExpiresAt: now.Add(tokenLifetime),
 	}
 	refreshRecord := tokenRecord{
 		ClientConfirmation: clientConfirmation,
-		ClientID: clientID, UserID: userID, AccountID: accountID,
+		ClientID:           clientID, UserID: userID, AccountID: accountID,
 		Scopes: strings.Fields(scope), ExpiresAt: now.Add(refreshLifetime),
 	}
 	if err := putJSON(s.db, "access_tokens", hashToken(access), accessRecord); err != nil {
