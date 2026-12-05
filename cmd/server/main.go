@@ -37,8 +37,6 @@ type config struct {
 	CLIHome       string
 	OwnerPassword string
 	UploadDir     string
-	NativeOnly    bool
-	NativeClients string
 }
 
 func main() {
@@ -66,8 +64,6 @@ func loadConfig() (config, error) {
 		CLIHome:       env("HOME", "/data/home"),
 		UploadDir:     env("UPLOAD_DIR", "/data/uploads"),
 	}
-	c.NativeOnly = env("NATIVE_APPROVAL_ONLY", "false") == "true"
-	c.NativeClients = env("NATIVE_APPROVAL_CLIENT_IDS", "")
 	c.StateDBPath = env("STATE_DB_PATH", filepath.Join(c.DataDir, "state.db"))
 	u, err := url.Parse(c.PublicBaseURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -116,7 +112,7 @@ func serve() error {
 	}
 
 	app := mcpserver.New(runner, db, uploads, cfg.PublicBaseURL, cfg.OwnerPassword)
-	app.SetNativeApprovalOnly(cfg.NativeOnly, cfg.NativeClients)
+	app.EnableNativeApproval()
 	oauthServer := oauth.New(db, cfg.PublicBaseURL, cfg.OwnerPassword)
 	userAccounts := accounts.New(db, cfg.PublicBaseURL)
 	oauthServer.SetAccountManager(userAccounts)
@@ -141,7 +137,6 @@ func serve() error {
 	registerAccountPortal(mux, cfg.PublicBaseURL, userAccounts, oauthServer, tenants)
 
 	// Resolve private browser links only within the authenticated user's workspace.
-	var approvalHandlers sync.Map
 	browserTenant := func(w http.ResponseWriter, r *http.Request, matches func(*mcpserver.Server) bool) *mcpserver.Server {
 		if user, err := userAccounts.CurrentUser(r); err == nil {
 			tenant, err := tenants.Get(user.ID)
@@ -162,16 +157,7 @@ func serve() error {
 		return nil
 	}
 	mux.Handle("/approve/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if cfg.NativeOnly {
-			http.Error(w, "Browser business approval disabled", http.StatusGone)
-			return
-		}
-		code := strings.TrimPrefix(r.URL.Path, "/approve/")
-		tenant := browserTenant(w, r, func(t *mcpserver.Server) bool { return t.HasPendingWrite(code) })
-		if tenant != nil {
-			h, _ := approvalHandlers.LoadOrStore(tenant, tenant.ApprovalHandler())
-			h.(http.Handler).ServeHTTP(w, r)
-		}
+		http.Error(w, "Browser business approval disabled", http.StatusGone)
 	}))
 	mux.Handle("/login/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/login/"), "/", 2)[0]
