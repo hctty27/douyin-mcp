@@ -23,6 +23,8 @@ services:
       DOUYIN_OPEN_CLI_AUTH_DIR: /data/douyin-auth
       OWNER_PASSWORD_FILE: /run/secrets/owner_password
       UPLOAD_DIR: /data/uploads
+      NATIVE_APPROVAL_ONLY: "${NATIVE_APPROVAL_ONLY:-false}"
+      NATIVE_APPROVAL_CLIENT_IDS: "${NATIVE_APPROVAL_CLIENT_IDS:-}"
       LOG_LEVEL: info
       TZ: Asia/Shanghai
     secrets:
