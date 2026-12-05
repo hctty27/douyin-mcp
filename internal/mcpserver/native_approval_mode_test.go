@@ -16,7 +16,7 @@ import (
 
 func TestNativeOnlyAuditGate(t *testing.T) {
 	app, _ := newAvatarTest(t)
-	authServer, clientID, access := issueAuditTestToken(t, app)
+	authServer, clientID, access := issueAuditTestToken(t, app, true)
 	_, _, other := issueAuditTestToken(t, app)
 	if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read", "write"}); err != nil {
 		t.Fatal(err)
@@ -38,18 +38,12 @@ func TestNativeOnlyAuditGate(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	// With no verified provider adapter, OAuth and declared capabilities are not enough.
-	if w := call(access, "2026-07-28", "douyin_prepare_write"); w.Code != http.StatusForbidden {
-		t.Fatalf("unverified host passed default gate: %d", w.Code)
-	}
-	app.nativeHostVerifier = func(_ *http.Request, info oauth.ClientInfo) bool { return info.ID == clientID }
+	// Legacy OAuth grants and API tokens do not delegate client confirmation.
 	for _, tc := range []struct {
 		token, protocol string
 	}{
 		{other, "2026-07-28"},
 		{pat, "2026-07-28"},
-		{access, "2025-11-25"},
-		{access, ""},
 	} {
 		if w := call(tc.token, tc.protocol, "douyin_prepare_write"); w.Code != http.StatusForbidden {
 			t.Fatalf("untrusted write accepted: %d", w.Code)
@@ -58,8 +52,10 @@ func TestNativeOnlyAuditGate(t *testing.T) {
 			t.Fatalf("read unexpectedly rejected: %d", w.Code)
 		}
 	}
-	if w := call(access, "2026-07-28", "douyin_prepare_write"); w.Code != http.StatusOK || w.Body.String() != clientID {
-		t.Fatalf("trusted client identity missing: %d %q", w.Code, w.Body.String())
+	for _, protocol := range []string{"2025-11-25", "2026-07-28", ""} {
+		if w := call(access, protocol, "douyin_prepare_write"); w.Code != http.StatusOK || w.Body.String() != clientID {
+			t.Fatalf("delegated client identity missing: %d %q", w.Code, w.Body.String())
+		}
 	}
 }
 
