@@ -229,7 +229,7 @@ func (s *Server) Build() *mcp.Server {
 		Instructions: s.approvalDescription("Douyin account, own content, search, comments, history and publishing tools. Read-only tools can run directly. Every external write requires approval on a separate private browser page. Show the summary and approval_url, then ask the user to approve there. Never ask for the owner password in chat. After approval call douyin_confirm_write with the confirmation_code. Never invent IDs, never infer approval from a generic request, and never retry a write whose result is uncertain. Avatar and high-code-avatar operations use typed preparation tools and independent owner approval. Never accept a legal agreement without presenting the actual official agreement and explicit owner consent. Never infer deployment or delivery success. CLI version checks do not install updates.", "Read-only tools can run directly. Prepare a write, then call douyin_confirm_write with its code to request native user approval. No browser business approval is available. Never fabricate approval, invent IDs or retry uncertain writes. Legal agreements require explicit owner consent; CLI updates are administrator-only."),
 	})
 
-	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(true), IdempotentHint: true}
+	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(true), IdempotentHint: true}
 	localAction := &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)}
 	writeAction := &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(true)}
 
@@ -572,7 +572,7 @@ func (s *Server) Build() *mcp.Server {
 		r, d, e := s.prepareUpload(a.UploadID, "video")
 		return s.finalizePreparation(ctx, r, d, e)
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_image_upload", Title: "Prepare Douyin cover image upload", Description: "Prepare uploading a file that has already been transferred to the private one-time upload area. Returns exact file metadata and a private browser approval URL. Do not upload until the owner approves in the browser.", Annotations: localAction}, func(ctx context.Context, _ *mcp.CallToolRequest, a PrepareUploadArgs) (*mcp.CallToolResult, map[string]any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_image_upload", Title: "Prepare Douyin cover image upload", Description: s.approvalDescription("Prepare uploading a file that has already been transferred to the private one-time upload area. Returns exact file metadata and a private browser approval URL. Do not upload until the owner approves in the browser.", "Prepare the exact cover upload; call douyin_confirm_write to request native approval."), Annotations: localAction}, func(ctx context.Context, _ *mcp.CallToolRequest, a PrepareUploadArgs) (*mcp.CallToolResult, map[string]any, error) {
 		r, d, e := s.prepareUpload(a.UploadID, "image")
 		return s.finalizePreparation(ctx, r, d, e)
 	})
