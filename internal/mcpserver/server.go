@@ -25,7 +25,7 @@ import (
 type Server struct {
 	accountMu     sync.Mutex
 	nativeOnly    bool
-	nativeClients map[string]bool
+	nativeHostVerifier func(*http.Request, oauth.ClientInfo) bool
 	login         *webLogin
 	avatarEpoch   string
 	BaseURL       string
