@@ -25,8 +25,8 @@ rm "$tmp/archive.tar.gz"
 cat > "$tmp/Dockerfile" <<'DOCKER'
 ARG WRAPPER
 FROM ${WRAPPER}
-COPY --chown=10001:10001 install/douyin-open-cli /usr/local/bin/douyin-open-cli
-COPY --chown=10001:10001 install/skills/douyin-open-cli /opt/douyin-open-cli/skills/douyin-open-cli
+COPY --chown=0:0 --chmod=0555 install/douyin-open-cli /usr/local/bin/douyin-open-cli
+COPY --chown=0:0 install/skills/douyin-open-cli /opt/douyin-open-cli/skills/douyin-open-cli
 DOCKER
 docker build --pull=false --network none --platform linux/amd64 --build-arg "WRAPPER=$alias" -t "$image" "$tmp" >&2
 docker run --rm --network none --entrypoint /usr/local/bin/douyin-open-cli "$image" --version | grep -Fx "douyin-open-cli version $version" >&2

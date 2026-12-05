@@ -9,7 +9,7 @@ A self-hosted multi-user remote MCP server. Each registered email account owns a
 - **Every email user has an isolated Douyin account workspace:** a separate official CLI auth directory, CLI home directory, state database, upload directory, pending approvals and audit history.
 - OAuth Dynamic Client Registration identifies the AI application, while each OAuth authorization grant, access token and refresh token is bound to the specific signed-in user.
 - Static Bearer Tokens are also user-scoped. A user can list and revoke only their own tokens and AI client connections.
-- All users have access to the business tool groups for their own account. CLI maintenance is restricted to the administrator workspace.
+- All users have access to the business tool groups for their own account. CLI version management is exclusively part of the GitHub release process; MCP exposes no CLI maintenance tools.
 - Business write confirmation is delegated to trusted OAuth clients with explicit user consent at connection time.
 - The legacy `/admin` console remains the platform-owner console. It is separate from ordinary email user accounts.
 
@@ -33,7 +33,6 @@ The server implements Streamable HTTP and OAuth discovery. Actual compatibility 
 - read: account status, profile, works, search, comments/history queries
 - write: comments, replies, video/image upload and publishing workflows
 - avatar: AI avatar, high-code avatar and related upload workflows
-- maintenance: official CLI version maintenance (administrator-only)
 
 Unknown tools fail closed. These internal classifications are not user-configurable. The OAuth grant and immutable operation checks still apply.
 
@@ -79,7 +78,7 @@ Existing production data is not automatically moved into a new email account. Le
 
 The Docker build runs gofmt, go test ./... and a static Linux AMD64 build. The official Douyin Open CLI is pinned to 1.0.7 and its SHA-256 is verified during image build.
 
-OAuth authorization responses include RFC 9207 issuer identification. Confirmation tools recheck the stored operation and administrator-only maintenance restriction before execution.
+OAuth authorization responses include RFC 9207 issuer identification. Confirmation tools recheck the stored operation before execution; legacy CLI maintenance requests are rejected.
 
 ## GitHub-first releases (GHCR)
 
@@ -99,7 +98,7 @@ The deployment script pulls the verified wrapper before changing anything, downl
 
     bash deploy/deploy-image.sh --rollback
 
-Do not use docker compose up --build for routine releases. CLI upgrades must be prepared in GitHub: update the single version/checksum pin in the Dockerfile cli-pin stage, adapt MCP code as needed, test and tag a new MCP release. Compose does not override the pin. The published wrapper records the exact pin in image labels; assembly consumes those labels, not the latest official version. The legacy deploy/update-cli.sh refuses all standalone upgrades, and the existing MCP maintenance tool reports mcp_release_required instead of issuing an installation command. A container rollback is not a database rollback; keep a verified data backup before migrations. It does not revert real Douyin operations. The scripts do not run any business calls. Set DOUYIN_MCP_VERIFY_URL to the correct HTTPS health endpoint for another deployment.
+Do not use docker compose up --build for routine releases. CLI upgrades must be prepared in GitHub: update the single version/checksum pin in the Dockerfile cli-pin stage, adapt MCP code as needed, test and tag a new MCP release. Compose does not override the pin. The published wrapper records the exact pin in image labels; assembly consumes those labels, not the latest official version. The legacy deploy/update-cli.sh refuses all standalone upgrades, and MCP exposes neither update checks nor upgrade tools. The runtime CLI binary is root-owned and read-only; the official CLI may still perform its own built-in version check, which has no documented disable switch. Update warnings alone do not determine business success. No official binary is patched and no platform access controls are bypassed. A container rollback is not a database rollback; keep a verified data backup before migrations. It does not revert real Douyin operations. The scripts do not run any business calls. Set DOUYIN_MCP_VERIFY_URL to the correct HTTPS health endpoint for another deployment.
 
 ## Official CLI distribution safeguard
 
@@ -111,6 +110,6 @@ An immutable prepared write is checked against the current account and operation
 
 Business writes use standard MCP write-tool annotations. The user explicitly delegates operation confirmation when authorizing a trusted OAuth client. Existing grants without this delegation and static API tokens cannot execute business writes. Reconnect once to authorize the new trust model. No provider-specific certificate, client allowlist, required Elicitation protocol version, new environment variable or per-tool permission setting is needed. The browser approval endpoint stays disabled (HTTP 410); QR login and local file upload remain separate flows.
 
-Prepare an operation, display its exact summary, then invoke `douyin_confirm_write` with the returned code and unchanged summary only after the host obtains user approval. The server checks the authenticated OAuth grant, tenant and client binding, expiry, immutable operation, administrator-only maintenance and atomic one-time execution. The server cannot independently prove a human click: a client with delegated authorization can invoke the write tool without displaying confirmation. Only connect trusted clients that enforce user approval; revoke authorization if the client is not trustworthy. This is not a verified approval attestation. Legal agreement confirmation remains disabled.
+Prepare an operation, display its exact summary, then invoke `douyin_confirm_write` with the returned code and unchanged summary only after the host obtains user approval. The server checks the authenticated OAuth grant, tenant and client binding, expiry, immutable operation and atomic one-time execution. The server cannot independently prove a human click: a client with delegated authorization can invoke the write tool without displaying confirmation. Only connect trusted clients that enforce user approval; revoke authorization if the client is not trustworthy. This is not a verified approval attestation. Legal agreement confirmation remains disabled.
 
 The `douyin_approval_probe` remains available for harmless client compatibility testing. A successful diagnostic invocation does not prove human consent. Actual UI testing is necessary for each supported client. No real business writes are performed by automated tests.
