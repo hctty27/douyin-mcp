@@ -14,6 +14,7 @@ import (
 const DefaultAccountID = "douyin-primary"
 
 type ClientInfo struct {
+	ClientConfirmation bool
 	ID         string
 	UserID     string
 	Name       string
@@ -313,7 +314,7 @@ func (s *Server) ClientForAccessToken(token string) (ClientInfo, error) {
 		}
 		return ClientInfo{
 			ID: c.ID, UserID: userID, Name: c.Name, AccountID: normalizeAccountID(accountID),
-			AuthType: "oauth", CreatedAt: c.CreatedAt, Active: true,
+			AuthType: "oauth", CreatedAt: c.CreatedAt, Active: true, ClientConfirmation: tr.ClientConfirmation,
 		}, nil
 	}
 	if !errors.Is(err, store.ErrNotFound) {
