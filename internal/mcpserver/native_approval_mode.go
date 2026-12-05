@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -11,18 +10,10 @@ import (
 
 type nativeClientKey struct{}
 
-// SetNativeApprovalOnly configures the server before it starts accepting
-// requests. The exact OAuth registration IDs must be verified by the operator,
-// not inferred from client-provided names or capability claims. An empty
-// allowlist intentionally disables all native writes.
-func (s *Server) SetNativeApprovalOnly(enabled bool, clientIDs string) {
-	s.nativeOnly = enabled
-	s.nativeClients = make(map[string]bool)
-	for _, id := range strings.Split(clientIDs, ",") {
-		if id = strings.TrimSpace(id); id != "" {
-			s.nativeClients[id] = true
-		}
-	}
+// EnableNativeApproval fixes the approval policy for the production server.
+// A missing verified-host adapter intentionally denies all external writes.
+func (s *Server) EnableNativeApproval() {
+	s.nativeOnly = true
 }
 
 func nativeClientID(ctx context.Context) string {
@@ -50,7 +41,7 @@ func (s *Server) finalizePreparationLocked(ctx context.Context, result *mcp.Call
 		return result, data, err
 	}
 	id := nativeClientID(ctx)
-	if id == "" || !s.nativeClients[id] {
+	if id == "" {
 		return nil, nil, errors.New("verified native approval client required")
 	}
 	code, _ := data["confirmation_code"].(string)
