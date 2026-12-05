@@ -23,7 +23,7 @@ type accountPortal struct {
 type accountPortalView struct {
 	Email, CreatedAt, DouyinStatus, DouyinExpiry, CSRF, BaseURL string
 	NewToken, NewTokenName                                      string
-	CanWrite, CanAvatar, CanMaintenance                         bool
+
 	Clients                                                     []accountClientView
 	Tokens                                                      []accountTokenView
 }
@@ -40,7 +40,7 @@ func registerAccountPortal(mux *http.ServeMux, baseURL string, manager *accounts
 	p := &accountPortal{baseURL: strings.TrimRight(baseURL, "/"), accounts: manager, oauth: authServer, tenants: tenants}
 	mux.HandleFunc("GET /account", p.page)
 	mux.HandleFunc("POST /account/douyin-login", p.douyinLogin)
-	mux.HandleFunc("POST /account/permissions", p.permissions)
+
 	mux.HandleFunc("POST /account/tokens/create", p.createToken)
 	mux.HandleFunc("POST /account/tokens/revoke", p.revokeToken)
 	mux.HandleFunc("POST /account/clients/revoke", p.revokeClient)
@@ -113,11 +113,6 @@ func (p *accountPortal) render(w http.ResponseWriter, r *http.Request, user acco
 	}
 	cancel()
 
-	policy, _ := oauth.New(app.DB, p.baseURL, "").GetAccountPolicy(user.ID)
-	view.CanWrite = hasPermission(policy.Permissions, "write")
-	view.CanAvatar = hasPermission(policy.Permissions, "avatar")
-	view.CanMaintenance = hasPermission(policy.Permissions, "maintenance")
-
 	clients, _ := p.oauth.ListClientsForUser(user.ID)
 	for _, client := range clients {
 		status := "未连接"
@@ -169,32 +164,6 @@ func (p *accountPortal) douyinLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if link, ok := result["login_url"].(string); ok && strings.HasPrefix(link, p.baseURL+"/login/") {
 		http.Redirect(w, r, link, http.StatusSeeOther)
-		return
-	}
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
-}
-
-func (p *accountPortal) permissions(w http.ResponseWriter, r *http.Request) {
-	user, ok := p.postUser(w, r)
-	if !ok {
-		return
-	}
-	permissions := r.PostForm["permission"]
-	if !hasPermission(permissions, "read") {
-		http.Error(w, "Read permission is mandatory", 400)
-		return
-	}
-	if hasPermission(permissions, "maintenance") {
-		http.Error(w, "Maintenance is administrator-only", 403)
-		return
-	}
-	app, err := p.tenants.Get(user.ID)
-	if err != nil {
-		http.Error(w, "Account workspace unavailable", 503)
-		return
-	}
-	if err := oauth.New(app.DB, p.baseURL, "").SetAccountPermissions(user.ID, permissions); err != nil {
-		http.Error(w, "Unable to update account permissions", 400)
 		return
 	}
 	http.Redirect(w, r, "/account", http.StatusSeeOther)
@@ -254,15 +223,6 @@ func (p *accountPortal) revokeClient(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }
 
-func hasPermission(list []string, permission string) bool {
-	for _, value := range list {
-		if value == permission {
-			return true
-		}
-	}
-	return false
-}
-
 var accountPageTemplate = template.Must(template.New("account").Parse(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>我的账号 · Douyin MCP</title>
 <style>
@@ -270,9 +230,8 @@ var accountPageTemplate = template.Must(template.New("account").Parse(`<!doctype
 </style></head><body><main class="wrap">
 <div class="top"><div><span class="muted">DOUYIN MCP · USER WORKSPACE</span><h1>我的账号</h1><p class="muted">{{.Email}} · 注册于 {{.CreatedAt}}</p></div><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">退出登录</button></form></div>
 <section class="panel"><h2>抖音账号</h2><div class="grid"><div class="stat"><span class="muted">授权状态</span><strong class="status">{{.DouyinStatus}}</strong></div><div class="stat"><span class="muted">凭证有效期</span><strong>{{.DouyinExpiry}}</strong></div></div><form method="post" action="/account/douyin-login"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="primary" type="submit" style="margin-top:14px">连接 / 重新登录我的抖音账号</button></form><p class="muted">每个邮箱账号使用独立的官方 CLI 授权目录、运行目录、上传空间和操作记录。登录其他用户不会访问此账号的抖音凭据。</p></section>
-<section class="panel"><h2>我的工具权限</h2><p class="muted">权限仅作用于当前邮箱用户绑定的抖音账号。写入、AI 分身和维护能力默认关闭；开启后仍需每次在独立网页审批。</p><form method="post" action="/account/permissions"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="permission" value="read"><div class="grid"><label><input type="checkbox" checked disabled> 只读查询（始终允许）</label><label><input type="checkbox" name="permission" value="write" {{if .CanWrite}}checked{{end}}> 评论、回复和投稿</label><label><input type="checkbox" name="permission" value="avatar" {{if .CanAvatar}}checked{{end}}> AI 分身 / 高代码分身</label><label>官方 CLI 维护仅由管理员执行</label></div><button class="primary" type="submit" style="margin-top:14px">保存权限</button></form></section>
 <section class="panel"><h2>AI 客户端连接</h2><p class="muted">ChatGPT、Gemini、Claude、QwenWork、豆包工作等客户端授权后，只能访问当前邮箱用户自己的抖音账号。撤销连接只影响当前用户。</p>{{range .Clients}}<div class="row"><div><strong>{{.Name}}</strong><div class="muted">{{.CreatedAt}} · {{.Status}}</div></div>{{if ne .Status "已撤销"}}<form method="post" action="/account/clients/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="client_id" value="{{.ID}}"><input type="hidden" name="confirm" value="yes"><button class="danger" type="submit">撤销连接</button></form>{{end}}</div>{{else}}<p class="muted">尚无 AI 客户端连接。请从 AI 客户端添加远程 MCP 服务并完成 OAuth 授权。</p>{{end}}</section>
 <section class="panel"><h2>自定义 Bearer Token</h2><p class="muted">用于支持自定义 Authorization Header 的客户端。每个令牌只属于当前用户，数据库仅保存令牌哈希。</p>{{if .NewToken}}<div class="token"><strong>新令牌（只显示一次，请立即复制）</strong><p>{{.NewTokenName}}</p><code>{{.NewToken}}</code></div>{{end}}<form class="form-row" method="post" action="/account/tokens/create"><input type="hidden" name="csrf" value="{{.CSRF}}"><div><label for="token-name">连接名称</label><input id="token-name" name="name" maxlength="80" placeholder="例如 QwenWork" required></div><div><label for="token-days">有效期</label><select id="token-days" name="days"><option value="30">30 天</option><option value="90" selected>90 天</option><option value="180">180 天</option><option value="365">365 天</option></select></div><button type="submit">生成令牌</button></form>{{range .Tokens}}<div class="row"><div><strong>{{.Name}}</strong><div class="muted">创建：{{.CreatedAt}} · 到期：{{.ExpiresAt}}</div></div><form method="post" action="/account/tokens/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="token_id" value="{{.ID}}"><input type="hidden" name="confirm" value="yes"><button class="danger" type="submit">撤销令牌</button></form></div>{{else}}<p class="muted">当前没有自定义令牌。</p>{{end}}</section>
 <section class="panel"><h2>MCP 服务地址</h2><p class="muted">将以下地址添加到支持远程 MCP 的 AI 客户端，授权时请使用当前邮箱账号。</p><div class="row"><strong>Streamable HTTP</strong><code>{{.BaseURL}}/mcp</code></div></section>
-<footer>Douyin MCP · 每个用户的数据、抖音凭据和权限独立隔离。邮箱未验证，当前版本不提供自助找回密码。</footer>
+<footer>Douyin MCP · 每个用户的数据和抖音凭据独立隔离。邮箱未验证，当前版本不提供自助找回密码。</footer>
 </main></body></html>`))
