@@ -77,6 +77,9 @@ func (r *tenantRegistry) Get(userID string) (*mcpserver.Server, error) {
 	app := mcpserver.New(runner, db, uploads, r.cfg.PublicBaseURL, "")
 	app.SetUserContext(user.ID, r.accounts)
 	app.EnableNativeApproval()
+	if r.owner != nil {
+		app.SetCLICommands(r.owner.CLICommands())
+	}
 	r.apps[user.ID] = app
 	r.stores[user.ID] = db
 	return app, nil

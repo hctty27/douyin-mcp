@@ -28,6 +28,10 @@ The server implements Streamable HTTP and OAuth discovery. Actual compatibility 
 - QwenWork: its official connector supports Streamable HTTP and custom Authorization headers. Create a Bearer Token in /account (or /admin for the legacy owner) and configure Authorization: Bearer YOUR_TOKEN.
 - Doubao Work and other clients: use `/mcp` with a user-scoped Bearer Token only if that product/version supports remote MCP and custom Authorization headers. Actual client interoperability must be validated separately.
 
+## CLI capability compatibility
+
+The official CLI is pinned to 1.0.12. Its verified help advertises login/status/logout, own-video list/text/parse, favorites, and CLI maintenance only. Comment, publishing, search, other account/history queries and avatar commands are absent. At production startup the server discovers advertised commands from local `--help` output without credentials or business API calls; unavailable tools are removed from MCP discovery, and unavailable operations are rejected at preparation and execution, including old pending writes. CLI command presence is not proof of live API availability. Maintenance is deployment-only. OAuth client confirmation remains mandatory for supported writes (currently local logout); reconnect and explicitly delegate confirmation if a previous grant predates that requirement. No non-official fallback is used.
+
 ## Internal tool classifications
 
 - read: account status, profile, works, search, comments/history queries

@@ -67,6 +67,9 @@ func allowedScene(s string) bool {
 func (s *Server) prepareAvatarWrite(a AvatarWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
 	s.accountMu.Lock()
 	defer s.accountMu.Unlock()
+	if err := s.requireOperation(a.Operation); err != nil {
+		return nil, nil, err
+	}
 	if s.avatarEpoch == "" {
 		return nil, nil, errors.New("avatar session unavailable")
 	}

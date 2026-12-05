@@ -25,6 +25,7 @@ import (
 type Server struct {
 	accountMu     sync.Mutex
 	nativeOnly    bool
+	cliCommands   cli.CommandSet
 	login         *webLogin
 	avatarEpoch   string
 	BaseURL       string
@@ -159,7 +160,7 @@ type HistorySearchArgs struct {
 }
 
 type PrepareWriteArgs struct {
-	Operation          string   `json:"operation" jsonschema:"auth.logout, comment.create, comment.reply, or video.publish"`
+	Operation          string   `json:"operation" jsonschema:"One of the operations supported by the installed CLI; see the tool description"`
 	VideoID            string   `json:"video_id,omitempty" jsonschema:"actual video ID or encrypted upload video ID as required by operation"`
 	CommentID          string   `json:"comment_id,omitempty" jsonschema:"actual parent comment ID for comment.reply"`
 	Text               string   `json:"text,omitempty" jsonschema:"exact comment text; no automatic rewriting after confirmation"`
@@ -576,7 +577,7 @@ func (s *Server) Build() *mcp.Server {
 		return s.finalizePreparation(ctx, r, d, e)
 	})
 
-	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_write", Title: "Prepare a Douyin write operation", Description: s.approvalDescription("Prepare (but do not execute) a Douyin comment, reply or video publishing action. Returns the exact target, content and private browser approval URL. Show the summary and link. Never ask for the owner password in chat.", "Prepare a comment, reply, publication or logout without executing. Call douyin_confirm_write to request native approval."), Annotations: localAction}, func(ctx context.Context, req *mcp.CallToolRequest, a PrepareWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "douyin_prepare_write", Title: "Prepare a Douyin write operation", Description: s.prepareWriteDescription(), Annotations: localAction}, func(ctx context.Context, req *mcp.CallToolRequest, a PrepareWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
 		r, d, e := s.prepareWrite(a)
 		return s.finalizePreparation(ctx, r, d, e)
 	})
@@ -590,6 +591,7 @@ func (s *Server) Build() *mcp.Server {
 	s.registerApprovalProbe(server)
 	s.registerAvatarQueries(server, readOnly)
 	s.registerAvatarWrites(server, localAction)
+	s.filterCLITools(server)
 
 	return server
 }
@@ -657,6 +659,9 @@ func (s *Server) prepareUpload(uploadID, kind string) (*mcp.CallToolResult, map[
 	if kind == "image" {
 		operation, label = "video.upload-image", "封面图片"
 	}
+	if err := s.requireOperation(operation); err != nil {
+		return nil, nil, err
+	}
 	code, err := confirmationCode()
 	if err != nil {
 		return nil, nil, err
@@ -685,6 +690,9 @@ func (s *Server) prepareUpload(uploadID, kind string) (*mcp.CallToolResult, map[
 func (s *Server) prepareWrite(a PrepareWriteArgs) (*mcp.CallToolResult, map[string]any, error) {
 	s.accountMu.Lock()
 	defer s.accountMu.Unlock()
+	if err := s.requireOperation(a.Operation); err != nil {
+		return nil, nil, err
+	}
 	summary := ""
 	args := map[string]any{}
 	switch a.Operation {
@@ -791,6 +799,11 @@ func (s *Server) confirmWrite(ctx context.Context, a ConfirmWriteArgs) (*mcp.Cal
 // accountMu and must have atomically claimed the immutable pending operation.
 func (s *Server) executeClaimedWrite(ctx context.Context, pending pendingWrite) (*mcp.CallToolResult, map[string]any, error) {
 	code := pending.Code
+	if err := s.requireOperation(pending.Operation); err != nil {
+		pending.Status = "denied"
+		_ = savePending(s.DB, code, pending)
+		return nil, nil, err
+	}
 	var err error
 	var result map[string]any
 	switch pending.Operation {

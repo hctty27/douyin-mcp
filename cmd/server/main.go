@@ -113,6 +113,11 @@ func serve() error {
 
 	app := mcpserver.New(runner, db, uploads, cfg.PublicBaseURL, cfg.OwnerPassword)
 	app.EnableNativeApproval()
+	commands, err := cli.DiscoverCommands(context.Background(), cfg.CLIPath)
+	if err != nil {
+		return fmt.Errorf("discover pinned CLI commands: %w", err)
+	}
+	app.SetCLICommands(commands)
 	oauthServer := oauth.New(db, cfg.PublicBaseURL, cfg.OwnerPassword)
 	userAccounts := accounts.New(db, cfg.PublicBaseURL)
 	oauthServer.SetAccountManager(userAccounts)
