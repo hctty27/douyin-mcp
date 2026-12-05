@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,18 +23,17 @@ import (
 )
 
 type Server struct {
-	accountMu          sync.Mutex
-	nativeOnly         bool
-	nativeHostVerifier func(*http.Request, oauth.ClientInfo) bool
-	login              *webLogin
-	avatarEpoch        string
-	BaseURL            string
-	OwnerPassword      string
-	UserID             string
-	Accounts           *accounts.Manager
-	CLI                *cli.Runner
-	DB                 *store.Store
-	Upload             *upload.Manager
+	accountMu     sync.Mutex
+	nativeOnly    bool
+	login         *webLogin
+	avatarEpoch   string
+	BaseURL       string
+	OwnerPassword string
+	UserID        string
+	Accounts      *accounts.Manager
+	CLI           *cli.Runner
+	DB            *store.Store
+	Upload        *upload.Manager
 }
 
 type EmptyArgs struct{}
@@ -177,7 +175,7 @@ type PrepareUploadArgs struct {
 }
 
 type ConfirmWriteArgs struct {
-	Summary string `json:"summary,omitempty" jsonschema:"Exact unchanged summary returned by preparation; display it in the client confirmation prompt"`
+	Summary          string `json:"summary,omitempty" jsonschema:"Exact unchanged summary returned by preparation; display it in the client confirmation prompt"`
 	ConfirmationCode string `json:"confirmation_code" jsonschema:"one-time code returned by douyin_prepare_write"`
 }
 
