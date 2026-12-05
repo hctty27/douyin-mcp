@@ -36,13 +36,12 @@ type portal struct {
 }
 
 type portalView struct {
-	Base, Page, Error, Version, Account, Expiry              string
-	NewToken, NewTokenName                                   string
-	Clients, Pending, Approved, Uploads                      int
-	AccountCanWrite, AccountCanAvatar, AccountCanMaintenance bool
-	Connections                                              []portalClient
-	APITokens                                                []portalToken
-	Events                                                   []portalAudit
+	Base, Page, Error, Version, Account, Expiry string
+	NewToken, NewTokenName                      string
+	Clients, Pending, Approved, Uploads         int
+	Connections                                 []portalClient
+	APITokens                                   []portalToken
+	Events                                      []portalAudit
 }
 
 type portalClient struct {
@@ -70,7 +69,6 @@ func (s *Server) RegisterPortal(mux *http.ServeMux, oauthServer *oauth.Server) {
 	mux.HandleFunc("POST /admin/login", p.login)
 	mux.HandleFunc("POST /admin/logout", p.logout)
 	mux.HandleFunc("POST /admin/douyin-login", p.douyinLogin)
-
 	mux.HandleFunc("POST /admin/tokens/create", p.createAPIToken)
 	mux.HandleFunc("POST /admin/tokens/revoke", p.revokeAPIToken)
 	mux.HandleFunc("POST /admin/clients/revoke", p.revokeClient)
