@@ -26,7 +26,7 @@ func TestNativeOnlyAuditGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.EnableNativeApproval()
-		handler := app.AuditHandler(authServer, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := app.AuditHandler(authServer, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(nativeClientID(r.Context())))
 	}))
 	call := func(token, protocol, tool string) *httptest.ResponseRecorder {
