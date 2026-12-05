@@ -82,9 +82,13 @@ func TestNativeApprovalAtomicGate(t *testing.T) {
 	if err := authServer.SetAccountPermissions(oauth.DefaultAccountID, []string{"read"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveNativeApproval(db, p.Code, "owner", "client-a", p.Native.Challenge, "accept", now); err == nil {
-		t.Fatal("revoked write policy bypassed")
+	if _, err := resolveNativeApproval(db, p.Code, "owner", "client-a", p.Native.Challenge, "accept", now); err != nil {
+		t.Fatalf("legacy account permission must not block native business tools: %v", err)
 	}
+	if fixedToolAccess("ordinary-user", "maintenance") || fixedToolAccess("ordinary-user", "unknown") || !fixedToolAccess("ordinary-user", "avatar") || !fixedToolAccess("owner", "maintenance") {
+		t.Fatal("incorrect fixed tool access")
+	}
+	p = prepare(t)
 	app := &Server{DB: db}
 	if err := app.invalidatePending(); err != nil {
 		t.Fatal(err)
